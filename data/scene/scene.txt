@@ -1,0 +1,35 @@
+# Scene allocation instance, converted from Objective-CP's data/scene.xml.
+# Line 1: #actors #scenes #days max-scenes-per-day
+# Then one line per actor (by id): name fee
+# Then one line per scene (by id): #actors actor-ids...
+11 19 5 5
+Patt 26481
+Casta 25043
+Scolaro 30310
+Murphy 4085
+Brown 7562
+Hacket 9381
+Anderson 8770
+McDougal 5788
+Mercer 7423
+Spring 3303
+Thompson 9593
+1 5
+4 0 3 4 5
+4 2 4 7 8
+2 1 8
+5 0 6 7 8 9
+5 2 6 7 9 10
+2 0 1
+2 3 8
+5 1 2 7 8 10
+4 0 1 2 7
+1 0
+5 3 4 5 7 10
+4 0 1 3 5
+2 2 6
+4 0 3 7 10
+4 1 2 7 8
+3 0 2 4
+4 2 5 7 10
+1 1

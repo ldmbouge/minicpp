@@ -531,6 +531,50 @@ void IsLessOrEqualVar::propagate()
    }
 }
 
+void IsEqualVar::post()
+{
+   _x->propagateOnDomainChange(this);
+   _y->propagateOnDomainChange(this);
+   _b->propagateOnBind(this);
+   propagate();
+}
+
+void IsEqualVar::propagate()
+{
+   if (_b->isTrue()) {            // x == y: keep the common values
+      _x->updateBounds(_y->min(),_y->max());
+      _y->updateBounds(_x->min(),_x->max());
+      for(int v = _x->min(); v <= _x->max(); v++)
+         if (_x->contains(v) && !_y->contains(v)) _x->remove(v);
+      for(int v = _y->min(); v <= _y->max(); v++)
+         if (_y->contains(v) && !_x->contains(v)) _y->remove(v);
+      setActive(!_x->isBound());
+   } else if (_b->isFalse()) {    // x != y: only prunes once one side is fixed
+      if (_x->isBound()) {
+         _y->remove(_x->min());
+         setActive(false);
+      } else if (_y->isBound()) {
+         _x->remove(_y->min());
+         setActive(false);
+      }
+   } else if (_x->isBound() && _y->isBound()) {
+      _b->assign(_x->min() == _y->min());
+      setActive(false);
+   } else if (_x->max() < _y->min() || _y->max() < _x->min()) {
+      _b->assign(false);
+      setActive(false);
+   } else {                       // b is false as soon as the domains are disjoint
+      const bool xSmaller = _x->size() <= _y->size();
+      const auto& a = xSmaller ? _x : _y;
+      const auto& c = xSmaller ? _y : _x;
+      for(int v = a->min(); v <= a->max(); v++)
+         if (a->contains(v) && c->contains(v))
+            return;
+      _b->assign(false);
+      setActive(false);
+   }
+}
+
 /*** Domain (bounds) propagation for AbsDiff constraint ***/
 bool propagateExpression(const interval* _x, const interval* _y,
                          const interval* _z, interval &v1, interval &v3)

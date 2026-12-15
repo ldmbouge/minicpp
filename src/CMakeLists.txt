@@ -26,6 +26,7 @@ add_library(copl
         constraints/lexchainbit.cpp
         constraints/matching.cpp
         constraints/maximum.cpp
+        constraints/product.cpp
         constraints/profile.cpp
         constraints/regular.cpp
         constraints/sum.cpp

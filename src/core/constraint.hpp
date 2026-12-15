@@ -33,6 +33,8 @@
 #include "constraints/circuit.hpp"
 #include "constraints/element.hpp"
 #include "constraints/maximum.hpp"
+#include "constraints/product.hpp"
+#include "constraints/binpacking.hpp"
 
 /**
  * @brief Equality constraint: x == c
@@ -197,6 +199,16 @@ class IsLessOrEqualVar : public Constraint { // b <=> x <= y
    var<int>::Ptr _x,_y;
 public:
    IsLessOrEqualVar(var<bool>::Ptr b,var<int>::Ptr x,var<int>::Ptr y)
+      : Constraint(x->getSolver()),_b(b),_x(x),_y(y) {}
+   void post() override;
+   void propagate() override;
+};
+
+class IsEqualVar : public Constraint { // b <=> x == y
+   var<bool>::Ptr _b;
+   var<int>::Ptr _x,_y;
+public:
+   IsEqualVar(var<bool>::Ptr b,var<int>::Ptr x,var<int>::Ptr y)
       : Constraint(x->getSolver()),_b(b),_x(x),_y(y) {}
    void post() override;
    void propagate() override;
@@ -592,6 +604,21 @@ namespace Factory
       return b;
    }
    /**
+    * Factory reification function that creates a fresh variable equal to the truth value of \f$x=y\f$
+    * @param x an integer variable
+    * @param y an integer variable
+    * @return a fresh Boolean variable `z` constrained to \f$z \Leftrightarrow x = y\f$
+    * @see IsEqualVar
+    */
+   inline var<bool>::Ptr isEqual(var<int>::Ptr x,var<int>::Ptr y) {
+      var<bool>::Ptr b = makeBoolVar(x->getSolver());
+      TRYFAIL
+         x->getSolver()->post(new (x->getSolver()) IsEqualVar(b,x,y));
+      ONFAIL
+      ENDFAIL
+      return b;
+   }
+   /**
     * Factory reification function that creates a fresh variable equal to the truth value of \f$x \oplus y\f$
     * @param x an integer variable
     * @param y an integer variable
@@ -880,6 +907,20 @@ namespace Factory
       return new (xs[0]->getSolver()) CardinalityDC(xs,low,up);
    }
    /**
+    * Factory function that returns a bin-packing constraint: \f$load_b = \sum_{i : bin_i = b} w_i\f$
+    * for every bin `b`. Bins are numbered from 0, so `bin[i]` must range over `0..load.size()-1`.
+    * A capacity is stated by the bounds of `load[b]`.
+    * @param load a container of `m` integer variables, the load of each bin
+    * @param bin a container of `n` integer variables, the bin of each item
+    * @param w the `n` (non-negative) item sizes
+    * @return a new BinPackingLoad constraint
+    * @see BinPackingLoad
+    */
+   template <class VecL,class VecB> Constraint::Ptr binPacking(const VecL& load,const VecB& bin,const std::vector<int>& w) {
+      std::vector<var<int>::Ptr> l(load.begin(),load.end()),b(bin.begin(),bin.end());
+      return new (l[0]->getSolver()) BinPackingLoad(l,b,w);
+   }
+   /**
     * Factory function: each value `v` in `low` is taken by at least `low[v]` variables of `xs`
     * @see cardinality
     */
@@ -1047,6 +1088,92 @@ namespace Factory
       ONFAIL
       ENDFAIL
       return y;
+   }
+   /**
+    * Factory function that returns a constraint requiring \f$z = x \cdot y\f$.
+    * When `x` and `y` are the same variable it returns the stronger Square constraint.
+    * @param x an integer variable
+    * @param y an integer variable
+    * @param z an integer variable
+    * @return a new constraint enforcing \f$z = x \cdot y\f$ (bounds consistent)
+    * @see Product Square
+    */
+   inline Constraint::Ptr mul(var<int>::Ptr x,var<int>::Ptr y,var<int>::Ptr z) {
+      if (x.get() == y.get())
+         return new (x->getSolver()) Square(x,z);
+      return new (x->getSolver()) Product(x,y,z);
+   }
+   /**
+    * Factory function that creates a fresh variable equal to \f$x^2\f$.
+    * @param x an integer variable
+    * @return a fresh variable `z` constrained to \f$z = x^2\f$
+    * @see Square
+    */
+   inline var<int>::Ptr square(var<int>::Ptr x) {
+      auto cp = x->getSolver();
+      const long long a = x->min(),b = x->max();
+      const long long lo = (a <= 0 && 0 <= b) ? 0 : std::min(a * a,b * b);
+      const long long hi = std::max(a * a,b * b);
+      auto z = makeIntVar(cp,(int)std::min(lo,(long long)INT32_MAX),(int)std::min(hi,(long long)INT32_MAX));
+      TRYFAIL
+         cp->post(new (cp) Square(x,z));
+      ONFAIL
+      ENDFAIL
+      return z;
+   }
+   /**
+    * Factory function that creates a fresh variable equal to \f$x \cdot y\f$.
+    * Note: `z`'s domain spans the whole product range and minicpp domains are
+    * dense, so keep the factors' ranges moderate (a product chain over large
+    * ranges runs out of memory); use mul(x,y,z) with a narrower `z` otherwise.
+    * @param x an integer variable
+    * @param y an integer variable
+    * @return a fresh variable `z` constrained to \f$z = x \cdot y\f$
+    * @see Product Square
+    */
+   inline var<int>::Ptr mul(var<int>::Ptr x,var<int>::Ptr y) {
+      if (x.get() == y.get())
+         return square(x);
+      auto cp = x->getSolver();
+      const long long c[4] = {(long long)x->min() * y->min(),(long long)x->min() * y->max(),
+                              (long long)x->max() * y->min(),(long long)x->max() * y->max()};
+      const long long lo = std::max(*std::min_element(c,c + 4),(long long)INT32_MIN);
+      const long long hi = std::min(*std::max_element(c,c + 4),(long long)INT32_MAX);
+      auto z = makeIntVar(cp,(int)lo,(int)hi);
+      TRYFAIL
+         cp->post(new (cp) Product(x,y,z));
+      ONFAIL
+      ENDFAIL
+      return z;
+   }
+   /**
+    * Factory operator that creates a fresh variable equal to the product of two integer variables.
+    * @see mul
+    */
+   inline var<int>::Ptr operator*(var<int>::Ptr x,var<int>::Ptr y) { return mul(x,y);}
+   /**
+    * Factory function that creates a fresh variable equal to the truncated quotient
+    * \f$x / y\f$ (C semantics: rounded towards 0). It posts \f$y \neq 0\f$ and the
+    * decomposition used by Objective-CP: \f$x = z \cdot y + r\f$ with \f$|r| < |y|\f$
+    * and `r` of the sign of `x` (\f$r \cdot x \geq 0\f$).
+    * @param x the dividend
+    * @param y the divisor
+    * @return a fresh variable `z` constrained to \f$z = x / y\f$
+    */
+   inline var<int>::Ptr div(var<int>::Ptr x,var<int>::Ptr y) {
+      auto cp = x->getSolver();
+      cp->post(y != 0);
+      const int yl = y->min(),yu = y->max();     // y != 0 now
+      const int ab = std::max(std::max(x->max(),-x->min()),0);
+      const int ymaxAbs = std::max(yu,-yl);
+      // |x / y| <= |x| since |y| >= 1.
+      auto z = makeIntVar(cp,-ab,ab);
+      auto r = makeIntVar(cp,-(ymaxAbs - 1),ymaxAbs - 1);
+      auto prod = mul(z,y);
+      cp->post(equal(x,prod,r));                  // x == z*y + r
+      cp->post(abs(r) < abs(y));
+      cp->post(mul(r,x) >= 0);                    // r has the sign of x (or is 0)
+      return z;
    }
    /**
     * Factory function that creates a fresh variable equal to the maximum of the input variables

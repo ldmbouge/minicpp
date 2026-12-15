@@ -193,21 +193,58 @@ int solveBinPacking(std::string const& instance, int timeout, bool printStats,
    };
    DFSearch search(cp, land(boundSearch, completeDecreasingBestFit));
 
+   // Independent check of each solution: it uses only the instance data and the bin of each
+   // item, not the propagator's reasoning. The loads and the bin count are recomputed.
+   int nErrors = 0;
+   int nChecked = 0;
+   auto checkSolution = [&](int nbBins) {
+      auto error = [&](auto const&... msg) {
+         nErrors += 1;
+         if (nErrors <= 10) ((cout << "Check error: ") << ... << msg) << endl;
+      };
+      vector<int> load(nbBins, 0);
+      for (int i = 0; i < nItems; i += 1) {
+         int const b = itemsBin[i]->min();
+         if (not itemsBin[i]->isBound())
+            error("item ", i, " has no bin");
+         else if (b < 0 or b >= nbBins)
+            error("item ", i, " is in bin ", b, ", outside 0..", nbBins - 1);
+         else
+            load[b] += weights[i];
+      }
+      int used = 0;
+      for (int b = 0; b < nbBins; b += 1) {
+         used += load[b] > 0;
+         if (load[b] > capacity)
+            error("bin ", b, " holds ", load[b], " > capacity ", capacity);
+         if (not binsLoad[b]->isBound() or binsLoad[b]->min() != load[b])
+            error("bin ", b, ": load variable [", binsLoad[b]->min(), ",", binsLoad[b]->max(),
+                  "], actual load ", load[b]);
+      }
+      for (int b = nbBins; b < static_cast<int>(binsLoad.size()); b += 1)
+         if (binsLoad[b]->min() != 0 or binsLoad[b]->max() != 0)
+            error("unused bin ", b, ": load variable [", binsLoad[b]->min(), ",", binsLoad[b]->max(), "]");
+      if (used != nbBins)
+         error("objective ", nbBins, " but ", used, " bins are used");
+      if (nbBins < lb)
+         error("objective ", nbBins, " below the lower bound ceil(", sumWeights, "/", capacity, ") = ", lb);
+      nChecked += 1;
+      return load;
+   };
+
    search.onSolution([&]() {
-      cout << "Objective: " << maxBin->min() + 1 << endl;
+      int const nbBins = maxBin->min() + 1;
+      auto const load = checkSolution(nbBins);
+      cout << "Objective: " << nbBins << endl;
       cout << "Packing: ";
       for (auto const& x : itemsBin)
          cout << x->min() << " ";
       cout << endl;
       cout << "Loads: ";
-      vector<int> load(maxBin->min() + 1, 0);
-      for (int i = 0; i < nItems; i += 1)
-         load[itemsBin[i]->min()] += weights[i];
-      for (int l : load) {
-         assert(0 < l and l <= capacity);
+      for (int l : load)
          cout << l << " ";
-      }
       cout << endl;
+      cout << "Check: " << (nErrors == 0 ? "passed" : "FAILED") << endl;
    });
 
    auto startTime = RuntimeMonitor::now();
@@ -223,5 +260,5 @@ int solveBinPacking(std::string const& instance, int timeout, bool printStats,
            << "Nodes: " << stats.numberOfNodes() << endl
            << "Failures: " << stats.numberOfFailures() << endl;
    }
-   return 0;
+   return nErrors == 0 ? 0 : 1;   // nonzero when a solution failed its check
 }

@@ -301,7 +301,8 @@ PYBIND11_MODULE(minicpp,m) {
       } ENDFAIL
       return Constraint::Ptr();
    },py::arg("x"),py::arg("S"),"Remove the values in S from x (applied immediately).");
-   m.def("isEqual",&Factory::isEqual);
+   m.def("isEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,var<int>::Ptr)>(&Factory::isEqual));
+   m.def("isEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,const int)>(&Factory::isEqual));
    m.def("isLarger",&Factory::isLarger);
    m.def("isLess",&Factory::isLess);
    m.def("isLessOrEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,var<int>::Ptr)>(&Factory::isLessOrEqual));
