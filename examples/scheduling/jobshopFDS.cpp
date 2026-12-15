@@ -32,7 +32,7 @@
 #include "util/RuntimeMonitor.hpp"
 #include "core/range.hpp"
 #include "jobshop.hpp"
-#include "scheduling/fds.hpp"
+#include "search/fds.hpp"
 
 using namespace Factory;
 

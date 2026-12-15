@@ -1,35 +1,40 @@
 #pragma once
-// Failure-Directed Search (FDS) for scheduling: port of MaxiCP's
-// org.maxicp.search.FDS (MIT License, (c) 2024 UCLouvain, Pierre Schaus).
-//
-// Reference: P. Vilim, P. Laborie, P. Shaw. Failure-directed Search for
-// Constraint-based Scheduling. CPAIOR 2015.
-//
-// FDS assumes that there is no (better) solution and heads into conflicts:
-// it branches on binary choices "start <= t" / "start > t", picks the choice
-// whose branches failed most recently (lowest rating), and explores first the
-// branch most likely to fail.
-//
-// Differences with MaxiCP: minicpp has no interval variables, so a task is a
-// start variable (its duration is fixed), and there are only start-time
-// choices (no presence or length choices). Like MaxiCP's FDS, there are no
-// restarts, nogoods or strong branching.
-//
-// MaxiCP's choices for the details the paper leaves open are kept:
-//  - initial choices: binary splitting of each start domain at its midpoints,
-//    breadth first, at most 30 per variable; when every choice is resolved but
-//    a start is not fixed, one more midpoint choice per unfixed start is added
-//    (choices are never removed);
-//  - the best choice is the unresolved one with the lowest rating (ties: the
-//    first created);
-//  - localRating = 0 if the branch fails immediately, 1 + R otherwise, where R
-//    is the product over all starts of (domain size after / before), at most 1;
-//  - rating = alpha * rating + (1 - alpha) * localRating / avgRating[depth],
-//    where avgRating[depth] is the running mean of localRating at that depth,
-//    the depth being counted from where the search started.
-//
-// Usage: DFSearch search(cp, land(fds(cp, starts), ...));
-// The branching returns no branch once every start is fixed.
+/**
+ * @file fds.hpp Failure-Directed Search (FDS), a branching for integer variables.
+ *
+ * Port of MaxiCP's org.maxicp.search.FDS (MIT License, (c) 2024 UCLouvain, Pierre Schaus).
+ *
+ * FDS assumes that there is no (better) solution and heads into conflicts:
+ * it branches on binary choices "x <= t" / "x > t", picks the choice
+ * whose branches failed most recently (lowest rating), and explores first the
+ * branch most likely to fail. It suits optimality proofs, and was designed for
+ * scheduling, where the variables are the tasks' start times; nothing in it is
+ * specific to scheduling.
+ *
+ * Differences with MaxiCP: minicpp has no interval variables, so there are only
+ * domain-splitting choices on integer variables (no presence or length choices).
+ * Like MaxiCP's FDS, there are no restarts, nogoods or strong branching.
+ *
+ * MaxiCP's choices for the details the paper leaves open are kept:
+ *  - initial choices: binary splitting of each domain at its midpoints,
+ *    breadth first, at most 30 per variable; when every choice is resolved but
+ *    a variable is not fixed, one more midpoint choice per unfixed variable is
+ *    added (choices are never removed);
+ *  - the best choice is the unresolved one with the lowest rating (ties: the
+ *    first created);
+ *  - localRating = 0 if the branch fails immediately, 1 + R otherwise, where R
+ *    is the product over all variables of (domain size after / before), at most 1;
+ *  - rating = alpha * rating + (1 - alpha) * localRating / avgRating[depth],
+ *    where avgRating[depth] is the running mean of localRating at that depth,
+ *    the depth being counted from where the search started.
+ *
+ * Usage: DFSearch search(cp, land(fds(cp, x), ...));
+ * The branching returns no branch once every variable is fixed.
+ *
+ * @par Reference
+ * P. Vilim, P. Laborie, P. Shaw. Failure-directed Search for Constraint-based
+ * Scheduling. CPAIOR 2015.
+ */
 
 #include <algorithm>
 #include <climits>
@@ -44,10 +49,13 @@
 #include "core/search.hpp"
 #include "core/solver.hpp"
 
+/**
+ * @brief The state of a failure-directed search: its choices and their ratings (see fds.hpp).
+ */
 class FDS {
    struct Choice {
       int var;              // index in _x
-      int split;            // positive: start <= split, negative: start > split
+      int split;            // positive: x <= split, negative: x > split
       double pos = 1.0;     // rating of the positive branch
       double neg = 1.0;     // rating of the negative branch
       double rating() const { return pos + neg; }
@@ -139,8 +147,8 @@ class FDS {
 
 public:
    template <class Vars>
-   FDS(CPSolver::Ptr cp, Vars const& starts, double alpha = 0.95)
-      : _cp(cp), _x(starts.begin(), starts.end()), _alpha(alpha),
+   FDS(CPSolver::Ptr cp, Vars const& x, double alpha = 0.95)
+      : _cp(cp), _x(x.begin(), x.end()), _alpha(alpha),
         _baseDepth(cp->getStateManager()->depth()), _sizeBefore(_x.size()) {
       for (int i = 0; i < (int)_x.size(); i++) addSplits(i, _x[i]->min(), _x[i]->max());
    }
@@ -153,21 +161,30 @@ public:
          for (int k = 0; k < (int)_choices.size(); k++) {
             if (resolved(_choices[k])) continue;
             double const r = _choices[k].rating();
-            if (best < 0 || r < bestRating) best = k, bestRating = r;
+            if (best < 0 || r < bestRating) {
+               best = k;
+               bestRating = r;
+            }
          }
          if (best >= 0) {
             // the branch with the lower rating first: it is the more likely to fail
             bool const positiveFirst = _choices[best].pos <= _choices[best].neg;
             return branch(best, positiveFirst) | branch(best, !positiveFirst);
          }
-         addMoreChoices();   // every choice is resolved but some start is not fixed
+         addMoreChoices();   // every choice is resolved but some variable is not fixed
       }
    }
 };
 
-// The FDS branching over the given start variables (see above).
+/**
+ * The FDS branching over the given integer variables (see fds.hpp).
+ * @param cp the solver
+ * @param x the variables to branch on (in scheduling, the tasks' start times)
+ * @param alpha the decay of the ratings, in [0,1): the weight of a choice's past rating
+ * @return a branching that returns no branch once every variable of x is fixed
+ */
 template <class Vars>
-inline std::function<Branches(void)> fds(CPSolver::Ptr cp, Vars const& starts, double alpha = 0.95) {
-   auto search = std::make_shared<FDS>(cp, starts, alpha);
+inline std::function<Branches(void)> fds(CPSolver::Ptr cp, Vars const& x, double alpha = 0.95) {
+   auto search = std::make_shared<FDS>(cp, x, alpha);
    return [search]() { return search->next(); };
 }

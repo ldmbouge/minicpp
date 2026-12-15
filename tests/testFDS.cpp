@@ -20,7 +20,7 @@
 #include "core/constraint.hpp"
 #include "core/search.hpp"
 #include "core/range.hpp"
-#include "scheduling/fds.hpp"
+#include "search/fds.hpp"
 #include "../examples/scheduling/jobshop.hpp"
 
 using namespace Factory;
