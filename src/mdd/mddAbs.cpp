@@ -25,7 +25,9 @@ namespace Factory {
     * Creates an MDD specification for the constraint |x0 - x1| = x2
     * @param m the MDD propagator to receive the constraint
     * @param vars the variables [x0,x1,x2]
+    * @param opts the options for tuning the behavior of the MDD to be created
     * @return a pointer to a descriptor for the created MDD description
+    * @see MDDOpts
     *
     * The constraint is described in the talk. 
     */

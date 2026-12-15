@@ -774,10 +774,10 @@ namespace Factory
       return s;
    }
    /**
-    * Factory convenience function that creates a fresh variable `z` constrained to the sum of scaled entries in `xs`.
-    * @param xs a vector of `n` var<int>::Ptr (or var<bool>::Ptr)
-    * @param allCoefs the coefficients to use to scale the entries of `xs`
-    * @return a fresh variable `z` such that \f$z = \sum_{i=0}^{n-1} xs_i * allCoefs_i\f$
+    * Factory convenience function that creates a fresh variable `z` constrained to the sum of scaled entries in `allVars`.
+    * @param allVars a vector of `n` var<int>::Ptr (or var<bool>::Ptr), e.g. a Factory::Veci
+    * @param allCoefs `n` coefficients: `allCoefs[i]` scales `allVars[i]`
+    * @return a fresh variable `z` such that \f$z = \sum_{i=0}^{n-1} allVars_i * allCoefs_i\f$
     * @see Sum   
     */
    template <class Vec> var<int>::Ptr sum(Vec& allVars,std::initializer_list<int> allCoefs) {
@@ -1075,12 +1075,14 @@ namespace Factory
       return z;
    }
    /**
-    * Factory function that constraints `z` to be \f$z = d[...][y]\f$
-    * @param array a 1D slice (specific row) of a 2D matrix of integer constants
-    * @param y an integer variable to index into `d`'s second dimension
-    * @return a fresh variable `z` constrained by \f$z=d[...][y]\f$
-    * Note: the constraint enforces bound consistency. Note that the slice was obtained
-    * as a result of indexing the first dimension of  the 2D matrix with a constant (which produces a VMSlice)
+    * Factory function that constrains `z` to be \f$z = d[i][y]\f$: the `y`-th entry of the 1D
+    * slice `array` = `d[i]`, obtained by indexing the first dimension of a 2D matrix `d` with
+    * a constant `i` (which produces a VMSlice).
+    * @param array a 1D slice (row `d[i]`) of a 2D matrix `d` of integer constants
+    * @param y an integer variable to index into `array` (`d`'s second dimension)
+    * @param z an integer variable, the selected entry
+    * @return a new constraint that imposes \f$z = d[i][y]\f$
+    * Note: the constraint enforces bound consistency on `z` (as elementBC).
     * @see Element1D
     */
    inline Constraint::Ptr element(const VMSlice<int,2,1>& array,var<int>::Ptr y,var<int>::Ptr z) {

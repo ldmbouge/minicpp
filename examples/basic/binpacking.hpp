@@ -24,6 +24,9 @@
 
 /**
  * Solves a BPPLIB instance to optimality (or until the timeout) and prints the packing.
+ * @param instance   the name of the BPPLIB instance file (.BPP) to read
+ * @param timeout    the time limit of the search, in seconds
+ * @param printStats whether (or not) to print the search statistics at the end
  * @param lowerbound name of the lower bound printed in the header (e.g. "CPU", "GPU")
  * @param makeLoad   (cp, binsLoad, itemsBin, weights) -> the bin packing constraint to post
  */
@@ -34,7 +37,7 @@ int solveBinPacking(std::string const& instance, int timeout, bool printStats,
    using namespace std;
    using namespace Factory;
 
-   // Deep searches recurse a lot: raise the stack limit to 256 MB
+   // Deep searches recur a lot: raise the stack limit to 256 MB
    struct rlimit limit = {256 * 1024 * 1024, 256 * 1024 * 1024};
    setrlimit(RLIMIT_STACK, &limit);
 

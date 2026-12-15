@@ -80,7 +80,8 @@ public:
    }
    /**
     * List constructor. It creates a set from the provided list of values and grabs memory from the given buffer
-    * @param buf a pointer to a buffer large enough to accommodate all the values in `val`
+    * @param buf a pointer to a buffer large enough to accommodate `mxs` integers (32-bit wide each)
+    * @param mxs the maximum size supported (at least the number of values in `vals`)
     * @param vals the list of values to populate the set.
     * 
     */
@@ -222,8 +223,9 @@ public:
    }
    /**
     * Computes a 32-bit hash value for the set.
-    * @param a hash
-    * Note : This is a very naive hash. (not that is matters much)
+    * @return the hash (an int): the sum of the values (words) in the set, times its size;
+    * the value itself for a singleton
+    * Note : This is a very naive hash. (not that it matters much)
     */
    int hash() const noexcept {
       if (_isSingle) return _single;
@@ -1161,7 +1163,7 @@ public:
    MDDPropValue<MDDPInt>& operator=(const int& v) noexcept { _p->setInt(_mem,v);return *this;}
    /**
     * @brief Casting operator to _read_ the value held at the location denoted by this class.
-    * @param value held in the MDDState at this location
+    * @return the value held in the MDDState at this location
     */
    operator int() const { return _p->getInt(_mem);}
    /**

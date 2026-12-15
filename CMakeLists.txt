@@ -84,10 +84,13 @@ if(BUILD_DOCS)
             GIT_TAG        v2.5.0
             GIT_SHALLOW    TRUE
     )
-    FetchContent_GetProperties(doxygen-awesome-css SOURCE_DIR AWESOME_CSS_DIR)
     list(APPEND MINICPP_DEPENDENCIES doxygen-awesome-css)
 endif()
 FetchContent_MakeAvailable(${MINICPP_DEPENDENCIES})
+if(BUILD_DOCS)
+    # Known only once fetched: the theme's directory, for Doxyfile.in.
+    FetchContent_GetProperties(doxygen-awesome-css SOURCE_DIR AWESOME_CSS_DIR)
+endif()
 
 # Targets
 add_subdirectory(src)

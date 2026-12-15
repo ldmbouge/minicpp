@@ -560,8 +560,11 @@ namespace Factory {
    /**
     * Convenience function to allocate an array of integer variables that holds _all_
     * the variables appearing in the arrays provided (as a variable length) argument list.
-    * @param a variadic list of vectors (of interger variables or Boolean variables)
-    * @return a newly allocated array holding all the variables
+    * `v, vecs...` is a variadic list of at least one vector (of integer variables or Boolean
+    * variables): `v` is peeled off the front, and count/fill recur on the rest.
+    * @param v the first vector of the list
+    * @param vecs the remaining vectors of the list (possibly none)
+    * @return a newly allocated array holding all the variables, in the order of the list
     */
    template <class Vec,class ...Ts> Vec collect(Vec& v,Ts... vecs) {
       auto nbv = count(v,vecs...);

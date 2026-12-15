@@ -31,7 +31,7 @@ The extension (`cu`)  tells to invoke the C++ version that supports CUDA (line 6
 header  (if one existed) would be  in `../examples/gpu/rcpsp.cuh`. Note that this is the case for the propagator
 source code (the `*_gpu.cu` and `*_gpu.cuh` files in `../src/constraints/`).
 
-On a test machine @UConn, the difference is:
+On a test machine at UConn, the difference is:
 
 | Bench    | CPU  | GPU  |
 |----------|------|------|
