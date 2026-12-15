@@ -37,6 +37,31 @@
 namespace py = pybind11;
 
 PYBIND11_DECLARE_HOLDER_TYPE(T, handle_ptr<T>,true);
+
+// Run a solver call that may fail. failNow() longjmps (unless CPPFAIL), and a longjmp
+// must never cross Python or pybind11 frames: catch it here and rethrow it as a C++
+// Failure, which pybind11 turns into RuntimeError("FAIL"). Every binding whose C++
+// code can reach failNow() (pruning a domain, posting, running the fixpoint) goes
+// through this.
+template <class F> static auto guard(F&& body) -> decltype(body())
+{
+   using R = decltype(body());
+   if constexpr (std::is_void_v<R>) {
+      TRYFAIL {
+         body();
+      } ONFAIL {
+         throw Failure;
+      } ENDFAIL
+   } else {
+      R rv{};   // no return inside TRYFAIL: it would skip ONFAIL's restore
+      TRYFAIL {
+         rv = body();
+      } ONFAIL {
+         throw Failure;
+      } ENDFAIL
+      return rv;
+   }
+}
 PYBIND11_DECLARE_HOLDER_TYPE(T, strict_ptr<T>,true);
 PYBIND11_MAKE_OPAQUE(Factory::Veci);
 //PYBIND11_MAKE_OPAQUE(std::vector<var<int>::Ptr>);
@@ -72,8 +97,8 @@ PYBIND11_MODULE(minicpp,m) {
       //    return str.str();         
       // });
    py::class_<Constraint,Constraint::Ptr>(m,"Constraint")
-      .def("post",&Constraint::post)
-      .def("propagate",&Constraint::propagate)
+      .def("post",[](Constraint& c) { guard([&] { c.post(); });})
+      .def("propagate",[](Constraint& c) { guard([&] { c.propagate(); });})
       .def("setSchedule",&Constraint::setScheduled)
       .def("isScheduled",&Constraint::isScheduled)
       .def("setActive",&Constraint::setActive)
@@ -88,7 +113,7 @@ PYBIND11_MODULE(minicpp,m) {
       .def_property_readonly("start",&Automaton::getStart)
       .def_property_readonly("finals",&Automaton::getFinals);
    py::class_<Objective,Objective::Ptr>(m,"Objective")
-      .def("tighten",&Objective::tighten)
+      .def("tighten",[](Objective& o) { guard([&] { o.tighten(); });})
       .def("value",&Objective::value);
 
    py::class_<var<int>,AVar,var<int>::Ptr>(m,"VarInt")
@@ -97,11 +122,11 @@ PYBIND11_MODULE(minicpp,m) {
       .def_property_readonly("size",&var<int>::size)
       .def_property_readonly("isBound",&var<int>::isBound)
       .def("contains",&var<int>::contains)
-      .def("assign",&var<int>::assign)
-      .def("remove",&var<int>::remove)
-      .def("removeBelow",&var<int>::removeBelow)
-      .def("removeAbove",&var<int>::removeAbove)
-      .def("updateBounds",&var<int>::updateBounds)
+      .def("assign",[](var<int>& x,int v)          { guard([&] { x.assign(v); });})
+      .def("remove",[](var<int>& x,int v)          { guard([&] { x.remove(v); });})
+      .def("removeBelow",[](var<int>& x,int v)     { guard([&] { x.removeBelow(v); });})
+      .def("removeAbove",[](var<int>& x,int v)     { guard([&] { x.removeAbove(v); });})
+      .def("updateBounds",[](var<int>& x,int l,int u) { guard([&] { x.updateBounds(l,u); });})
       .def("__neg__",[](const var<int>::Ptr& s)        { return Factory::operator-(s);},py::is_operator())
       .def("__mul__",[](const var<int>::Ptr& s,int a)  { return Factory::operator*(s,a);},py::is_operator())
       .def("__rmul__",[](const var<int>::Ptr& s,int a) { return Factory::operator*(s,a);},py::is_operator())
@@ -111,32 +136,16 @@ PYBIND11_MODULE(minicpp,m) {
       .def("__ne__",[](const var<int>::Ptr& a,const var<int>::Ptr& b) { return Factory::operator!=(a,b);},py::is_operator())
       .def("__eq__",[](const var<int>::Ptr& a,const var<int>::Ptr& b) { return Factory::equal(a,b,0);},py::is_operator())
       .def("__ne__",[](const var<int>::Ptr& a,int b) {
-         decltype(Factory::operator!=(a,b)) rv;   // no return inside TRYFAIL: it would skip ONFAIL's restore
-         TRYFAIL {
-            rv = Factory::operator!=(a,b);
-         } ONFAIL {
-            //std::cout << "failure in x!=" << b << std::endl;
-            throw Failure; // convert longjmp/setjmp back to C++ exception to go through pybind layer
-         } ENDFAIL
-         return rv;
+         return guard([&] { return Factory::operator!=(a,b); });
       },py::is_operator())
       .def("__eq__",[](const var<int>::Ptr& a,int b) {
-         decltype(Factory::operator==(a,b)) rv;   // no return inside TRYFAIL: it would skip ONFAIL's restore
-         TRYFAIL {
-            rv =  Factory::operator==(a,b);
-            //std::cout << "Got: ";
-            //rv->print(std::cout);
-            //std::cout << "\n";
-         } ONFAIL {
-	    //std::cout << "failure in x==" << b << std::endl;
-            throw Failure; // convert longjmp/setjmp back to C++ exception to go through pybind layer
-         } ENDFAIL
-         return rv;
+         return guard([&] { return Factory::operator==(a,b); });
       },py::is_operator())
       .def("__le__",[](const var<int>::Ptr& a,const var<int>::Ptr& b) { return Factory::operator<=(a,b);},py::is_operator())
       .def("__ge__",[](const var<int>::Ptr& a,const var<int>::Ptr& b) { return Factory::operator>=(a,b);},py::is_operator())
-      .def("__le__",[](const var<int>::Ptr& a,int b) { return Factory::operator<=(a,b);},py::is_operator())
-      .def("__ge__",[](const var<int>::Ptr& a,int b) { return Factory::operator>=(a,b);},py::is_operator())
+      // x <= c / x >= c prune x right away (and run the fixpoint): they can fail here.
+      .def("__le__",[](const var<int>::Ptr& a,int b) { return guard([&] { return Factory::operator<=(a,b);});},py::is_operator())
+      .def("__ge__",[](const var<int>::Ptr& a,int b) { return guard([&] { return Factory::operator>=(a,b);});},py::is_operator())
       .def("__repr__",[](const var<int>& s) {
                          std::ostringstream str;
                          s.print(str);
@@ -146,7 +155,7 @@ PYBIND11_MODULE(minicpp,m) {
       .def(py::init<CPSolver::Ptr&>())
       .def("isTrue",&var<bool>::isTrue)
       .def("isFalse",&var<bool>::isFalse)
-      .def("assign",&var<bool>::assign)
+      .def("assign",[](var<bool>& b,bool v) { guard([&] { b.assign(v); });})
       // b == c / b != c with a Boolean constant: constraints to post (no propagation yet).
       .def("__eq__",[](const var<bool>::Ptr& x,bool c) { return Factory::operator==(x,c);},py::is_operator())
       .def("__ne__",[](const var<bool>::Ptr& x,bool c) { return Factory::operator!=(x,c);},py::is_operator())
@@ -155,13 +164,7 @@ PYBIND11_MODULE(minicpp,m) {
       .def("__rmul__",[](const var<bool>::Ptr& x,int a) { return Factory::operator*(x,a);},py::is_operator())
       // x * y on Booleans: a fresh Boolean equal to x && y (Factory::operator*).
       .def("__mul__",[](const var<bool>::Ptr& x,const var<bool>::Ptr& y) {
-         var<bool>::Ptr rv;   // no return inside TRYFAIL: it would skip ONFAIL's restore
-         TRYFAIL {
-            rv = Factory::operator*(x,y);
-         } ONFAIL {
-            throw Failure;
-         } ENDFAIL
-         return rv;
+         return guard([&] { return Factory::operator*(x,y); });
       },py::is_operator())
       .def("__repr__",[](const var<bool>& s) {
                          std::ostringstream str;
@@ -171,26 +174,16 @@ PYBIND11_MODULE(minicpp,m) {
 
    
    py::class_<CPSolver,CPSolver::Ptr>(m,"CPSolver")
-      .def("fixpoint",&CPSolver::fixpoint)
+      .def("fixpoint",[](CPSolver& cp) { guard([&] { cp.fixpoint(); });})
       .def("post",static_cast<void (*)(CPSolver::Ptr,Constraint::Ptr,bool)>([](CPSolver::Ptr cp,Constraint::Ptr c,bool enforceFixPoint) {
-         TRYFAIL {            
-            cp->post(c,enforceFixPoint);
-         } ONFAIL {
-	   //std::cout << "failure caught(1) ..." << std::endl;
-	   throw Failure; // rethrow C++ style to go across the python boundary
-         } ENDFAIL         
+         guard([&] { cp->post(c,enforceFixPoint); });
               }),
          py::arg("c"),
          py::arg("enforceFixPoint")=true,
          "Post the constraint `c` and runs the fixpoint as required.")
       .def("post",static_cast<void(*)(CPSolver::Ptr,ConstraintDesc::Ptr,bool)>([](CPSolver::Ptr cp,ConstraintDesc::Ptr c,bool enforceFixPoint) {
 	//std::cout << "post(ConstraintDesc::Ptr) " << c.get() << "\n";
-         TRYFAIL {            
-            cp->post(c,enforceFixPoint);
-         } ONFAIL {
-	    //std::cout << "failure caught(2) ..." << std::endl;
-	    throw Failure; // rethrow C++ style
-         } ENDFAIL         
+         guard([&] { cp->post(c,enforceFixPoint); });
               }),
          py::arg("c"),
          py::arg("enforceFixPoint")=true,
@@ -207,13 +200,7 @@ PYBIND11_MODULE(minicpp,m) {
       .def("__getitem__",[](const Factory::Veci& s,size_t i) { return s[i];})
       // xs[y] with a variable index: a fresh variable equal to xs[y] (Factory::elementVar).
       .def("__getitem__",[](const Factory::Veci& s,var<int>::Ptr y) {
-         var<int>::Ptr rv;   // no return inside TRYFAIL: it would skip ONFAIL's restore
-         TRYFAIL {
-            rv = Factory::elementVar(s,y);
-         } ONFAIL {
-            throw Failure;
-         } ENDFAIL
-         return rv;
+         return guard([&] { return Factory::elementVar(s,y); });
       })
       .def("__setitem__",[](Factory::Veci& s,size_t i,var<int>::Ptr e) { s[i] = e;})
       .def("__len__",[](const Factory::Veci& s) { return s.size();})
@@ -286,37 +273,24 @@ PYBIND11_MODULE(minicpp,m) {
    // anything is posted: convert that failure to a C++ exception to cross the Python boundary.
    // They return no constraint (None); cp.post(None) does nothing, as in C++.
    m.def("inside",[](var<int>::Ptr x,std::set<int> S) {
-      TRYFAIL {
-         Factory::inside(x,S);
-      } ONFAIL {
-         throw Failure;
-      } ENDFAIL
+      guard([&] { Factory::inside(x,S); });
       return Constraint::Ptr();
    },py::arg("x"),py::arg("S"),"Restrict x to the values in S (applied immediately).");
    m.def("outside",[](var<int>::Ptr x,std::set<int> S) {
-      TRYFAIL {
-         Factory::outside(x,S);
-      } ONFAIL {
-         throw Failure;
-      } ENDFAIL
+      guard([&] { Factory::outside(x,S); });
       return Constraint::Ptr();
    },py::arg("x"),py::arg("S"),"Remove the values in S from x (applied immediately).");
-   m.def("isEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,var<int>::Ptr)>(&Factory::isEqual));
-   m.def("isEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,const int)>(&Factory::isEqual));
-   m.def("isLarger",&Factory::isLarger);
-   m.def("isLess",&Factory::isLess);
-   m.def("isLessOrEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,var<int>::Ptr)>(&Factory::isLessOrEqual));
-   m.def("isLessOrEqual",static_cast<var<bool>::Ptr (*)(var<int>::Ptr,const int)>(&Factory::isLessOrEqual));
-   m.def("isLargerOrEqual",&Factory::isLargerOrEqual);
-   // implies(a, b): a fresh Boolean equal to a => b. It posts constraints, hence TRYFAIL.
+   // The reifications post their constraint at once, hence guard.
+   m.def("isEqual",[](var<int>::Ptr x,var<int>::Ptr y) { return guard([&] { return Factory::isEqual(x,y);});});
+   m.def("isEqual",[](var<int>::Ptr x,int c)           { return guard([&] { return Factory::isEqual(x,c);});});
+   m.def("isLarger",[](var<int>::Ptr x,int c)          { return guard([&] { return Factory::isLarger(x,c);});});
+   m.def("isLess",[](var<int>::Ptr x,int c)            { return guard([&] { return Factory::isLess(x,c);});});
+   m.def("isLessOrEqual",[](var<int>::Ptr x,var<int>::Ptr y) { return guard([&] { return Factory::isLessOrEqual(x,y);});});
+   m.def("isLessOrEqual",[](var<int>::Ptr x,int c)     { return guard([&] { return Factory::isLessOrEqual(x,c);});});
+   m.def("isLargerOrEqual",[](var<int>::Ptr x,int c)   { return guard([&] { return Factory::isLargerOrEqual(x,c);});});
+   // implies(a, b): a fresh Boolean equal to a => b. It posts constraints, hence guard.
    m.def("implies",[](var<bool>::Ptr a,var<bool>::Ptr b) {
-      var<bool>::Ptr rv;
-      TRYFAIL {
-         rv = Factory::implies(a,b);
-      } ONFAIL {
-         throw Failure;
-      } ENDFAIL
-      return rv;
+      return guard([&] { return Factory::implies(a,b); });
    },py::arg("a"),py::arg("b"));
    
    m.def("sum",static_cast<Constraint::Ptr (*)(const Factory::Veci&,int)>(&Factory::sum));
@@ -326,19 +300,14 @@ PYBIND11_MODULE(minicpp,m) {
    m.def("sum",static_cast<Constraint::Ptr (*)(const std::vector<var<bool>::Ptr>&,var<int>::Ptr)>(&Factory::sum));
    m.def("sum",static_cast<Constraint::Ptr (*)(const std::vector<var<int>::Ptr>&,int)>(&Factory::sum));
    m.def("sum",static_cast<Constraint::Ptr (*)(const std::vector<var<bool>::Ptr>&,int)>(&Factory::sum));
-   m.def("sum",static_cast<var<int>::Ptr (*)(Factory::Veci&)>(&Factory::sum<Factory::Veci>));
-   m.def("sum",static_cast<var<int>::Ptr (*)(std::vector<var<int>::Ptr>&)>(&Factory::sum<std::vector<var<int>::Ptr>>));
+   // sum(xs): a fresh variable equal to the sum. It posts a Sum, hence guard.
+   m.def("sum",[](Factory::Veci& xs)               { return guard([&] { return Factory::sum(xs);});});
+   m.def("sum",[](std::vector<var<int>::Ptr>& xs)  { return guard([&] { return Factory::sum(xs);});});
    // sum(bs) over Booleans: a fresh variable equal to the number of true entries.
-   // It posts a Sum, hence TRYFAIL.
+   // It posts a Sum, hence guard.
    auto boolSum = [](auto& bs) {
       if (bs.size() == 0) throw std::invalid_argument("sum(bs): bs must not be empty");
-      var<int>::Ptr rv;
-      TRYFAIL {
-         rv = Factory::sum(bs);
-      } ONFAIL {
-         throw Failure;
-      } ENDFAIL
-      return rv;
+      return guard([&] { return Factory::sum(bs); });
    };
    m.def("sum",[boolSum](Factory::Vecb& bs) { return boolSum(bs);});
    m.def("sum",[boolSum](std::vector<var<bool>::Ptr>& bs) { return boolSum(bs);});
@@ -407,16 +376,10 @@ PYBIND11_MODULE(minicpp,m) {
    m.def("clause",&Factory::clause<std::vector<var<bool>::Ptr>>);
    m.def("element",py::overload_cast<const std::vector<int>&,var<int>::Ptr,var<int>::Ptr>(&Factory::element<std::vector<int>>));
    m.def("elementBC",&Factory::elementBC<std::vector<int>>);
-   // element(array, y): a fresh variable equal to array[y] (domain consistent). It posts, hence TRYFAIL.
+   // element(array, y): a fresh variable equal to array[y] (domain consistent). It posts, hence guard.
    m.def("element",[](const std::vector<int>& array,var<int>::Ptr y) {
       if (array.size() == 0) throw std::invalid_argument("element(array,y): array must not be empty");
-      var<int>::Ptr rv;
-      TRYFAIL {
-         rv = Factory::element(array,y);
-      } ONFAIL {
-         throw Failure;
-      } ENDFAIL
-      return rv;
+      return guard([&] { return Factory::element(array,y); });
    },py::arg("array"),py::arg("y"));
    // elementVar(xs, y, z): z == xs[y] over variables (domain consistent).
    m.def("elementVar",static_cast<Constraint::Ptr (*)(const Factory::Veci&,var<int>::Ptr,var<int>::Ptr)>(&Factory::elementVar<Factory::Veci>),
@@ -428,7 +391,7 @@ PYBIND11_MODULE(minicpp,m) {
                       for(auto i = 0u ; i < mat.size();i++)
                          for(auto j = 0u; j < mat[i].size();j++)
                             d[i][j] = mat[i][j];
-                      return Factory::element(d,x,y);
+                      return guard([&] { return Factory::element(d,x,y);});  // posts; d is freed by the throw
                    });
    m.def("minimize",&Factory::minimize);
    m.def("maximize",&Factory::maximize);

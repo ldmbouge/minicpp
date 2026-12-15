@@ -35,6 +35,7 @@
 #include "constraints/maximum.hpp"
 #include "constraints/product.hpp"
 #include "constraints/binpacking.hpp"
+#include "constraints/knapsack.hpp"
 
 /**
  * @brief Equality constraint: x == c
@@ -727,8 +728,8 @@ namespace Factory
          sumMin += aVar->min();
          sumMax += aVar->max();
       }
-      std::vector<T> vec = allVars;
-      auto cp = vec[0]->getSolver();
+      // No local copy of allVars: the post below can fail (failNow() longjmps).
+      auto cp = (*allVars.begin())->getSolver();
       auto s = Factory::makeIntVar(cp,sumMin,sumMax);
       cp->post(new (cp) Sum(allVars,s));
       return s;      
@@ -799,11 +800,20 @@ namespace Factory
       assert(allVars.size()==allCoefs.size());
       std::vector<T> vec(allVars.size());
       auto cbi = allCoefs.begin();
+      auto vbi = allVars.begin();
       for(unsigned int i=0;i < allVars.size();++i) {
-         vec[i] = allVars.data()[i] * *cbi;
+         vec[i] = *vbi * *cbi;
+         ++vbi;
          ++cbi;
       }
-      return sum(vec);
+      var<int>::Ptr s;
+      TRYFAIL                      // sum(vec) posts and can fail: free vec first
+         s = sum(vec);
+      ONFAIL
+         std::vector<T>().swap(vec);
+         failNow();
+      ENDFAIL
+      return s;
    }   
    inline Constraint::Ptr sum(const Factory::Veci& xs,var<int>::Ptr s) {
       return new (xs[0]->getSolver()) Sum(xs,s);
@@ -861,7 +871,15 @@ namespace Factory
     */    
    inline var<bool>::Ptr implies(var<bool>::Ptr a,var<bool>::Ptr b) { // a=>b is not(a) or b is (1-a)+b >= 1
       std::vector<var<int>::Ptr> left = {1- (var<int>::Ptr)a,b};
-      return isLargerOrEqual(sum(left),1);
+      var<int>::Ptr s;
+      TRYFAIL                      // sum(left) posts and can fail: free left first
+         s = sum(left);
+      ONFAIL
+         std::vector<var<int>::Ptr>().swap(left);
+         failNow();
+      ENDFAIL
+      std::vector<var<int>::Ptr>().swap(left);   // the reification below posts too
+      return isLargerOrEqual(s,1);
    }
    /**
     * Factory function that returns an allDifferent global constraint over the variables in `xs`
@@ -916,6 +934,15 @@ namespace Factory
     * @return a new BinPackingLoad constraint
     * @see BinPackingLoad
     */
+   /**
+    * Factory function: knapsack \f$\sum_i w_i x_i = c\f$ with every \f$x_i \in \{0,1\}\f$
+    * and non-negative weights (domain consistent).
+    * @see Knapsack
+    */
+   template <class Vec> Constraint::Ptr knapsack(const Vec& x,const std::vector<int>& w,var<int>::Ptr c) {
+      std::vector<var<int>::Ptr> xs(x.begin(),x.end());
+      return new (c->getSolver()) Knapsack(xs,w,c);
+   }
    template <class VecL,class VecB> Constraint::Ptr binPacking(const VecL& load,const VecB& bin,const std::vector<int>& w) {
       std::vector<var<int>::Ptr> l(load.begin(),load.end()),b(bin.begin(),bin.end());
       return new (l[0]->getSolver()) BinPackingLoad(l,b,w);

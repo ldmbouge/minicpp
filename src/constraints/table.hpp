@@ -72,6 +72,10 @@ class NegTableCT : public Constraint { // no row of table may equal (x0,...,xk)
    std::vector<std::vector<int>>                       _table;     // forbidden tuples, duplicates removed
    std::vector<int>                                    _mins;      // initial min of each variable
    std::vector<std::vector<StaticBitSet<>>>            _conflicts; // _conflicts[i][v - _mins[i]] = tuples with x_i = v
+   // Working memory of propagate(), sized in post(): failNow() longjmps out of
+   // propagate(), so locals owning memory would leak.
+   StaticBitSet<>                                      _menacing,_conflictsi;
+   std::vector<long long>                              _sizes;
 public:
    template <class Vec> NegTableCT(const Vec& x, const std::vector<std::vector<int>>& table)
       : Constraint(x[0]->getSolver()),

@@ -27,6 +27,7 @@ add_library(copl
         constraints/matching.cpp
         constraints/maximum.cpp
         constraints/product.cpp
+        constraints/knapsack.cpp
         constraints/profile.cpp
         constraints/regular.cpp
         constraints/sum.cpp

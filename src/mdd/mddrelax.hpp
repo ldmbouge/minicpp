@@ -23,6 +23,7 @@
 #include "mddnode.hpp"
 #include "mdddelta.hpp"
 #include "util/queue.hpp"
+#include <map>
 #include <set>
 #include <tuple>
 #include <random>
@@ -208,6 +209,15 @@ class MDDRelax : public MDD {
    int _domMin,_domMax;
    bool _restrictedIsExact;
    std::vector<TVec<MDDNode*>> restrictedLayers;
+   // Working memory of splitNodeForConstraintPriority and splitNodeApprox. They run
+   // during propagation and can fail (delState calls failNow(), which longjmps), so
+   // locals owning memory would leak; these are emptied at the start of each call.
+   std::vector<MDDState*>                          _candidateStates;
+   std::vector<std::vector<MDDEdge::Ptr>>          _arcsPerCandidate;  // first _nbCandidates are in use
+   int                                             _nbCandidates = 0;
+   std::map<std::vector<int>,MDDState*>            _equivalenceClasses;
+   std::multimap<std::vector<int>,MDDEdge::Ptr>    _arcsPerClass;
+   std::vector<int>                                _equivalenceValue;
    //const MDDState& pickReference(int layer,int layerSize);
    void buildNextRestrictedLayer(unsigned int i);
    void splitRestrictedNode(MDDNode* n, int l, MDDSplitter& splitter);

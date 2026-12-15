@@ -146,6 +146,9 @@ void NegTableCT::post()
                _conflicts[i].back().remove(t);
       }
    }
+   _menacing   = StaticBitSet<>((int)_table.size());
+   _conflictsi = StaticBitSet<>((int)_table.size());
+   _sizes.assign(_vars.size(),0);
    for (const auto& vp : _vars)
       vp->propagateOnDomainChange(this);
    propagate();
@@ -155,8 +158,9 @@ void NegTableCT::propagate()
 {
    const auto n = _vars.size();
    // menacing = tuples whose every value is still in its variable's domain
-   StaticBitSet<> menacing((int)_table.size());
-   StaticBitSet<> conflictsi((int)_table.size());
+   StaticBitSet<>& menacing   = _menacing;
+   StaticBitSet<>& conflictsi = _conflictsi;
+   menacing.fill();
    for (auto i = 0u; i < n; i++) {
       conflictsi.clear();
       for (int v = _vars[i]->min(); v <= _vars[i]->max(); v++)
@@ -166,7 +170,7 @@ void NegTableCT::propagate()
    }
    // Domain sizes are read once so that removals below do not mix
    // a stale menacing set with fresh domain sizes.
-   std::vector<long long> sizes(n);
+   long long* sizes = _sizes.data();
    for (auto i = 0u; i < n; i++)
       sizes[i] = _vars[i]->size();
    const long long nbTuples = _table.size();

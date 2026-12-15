@@ -57,7 +57,7 @@ public:
    auto getStates() const { return _stt;}
    auto getSymbols()const { return _smb;}
    auto getStart()  const { return _start;}
-   auto getFinals() const {return _finals;}
+   const std::set<int>& getFinals() const {return _finals;}
    std::vector<std::vector<int>> transition() const;
 };
 

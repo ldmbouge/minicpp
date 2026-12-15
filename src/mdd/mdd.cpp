@@ -187,17 +187,11 @@ void MDD::propagate()
    }
 }
 
-struct MDDStateHash {
-   std::size_t operator()(MDDState* s)  const noexcept { return s->hash();}
-};
-
-struct MDDStateEqual {
-   bool operator()(const MDDState* s1,const MDDState* s2) const { return *s1 == *s2;}
-};
-
 void MDD::buildNextLayer(unsigned int i)
 {
-   std::unordered_map<MDDState*,MDDNode*,MDDStateHash,MDDStateEqual> umap(2999);
+   auto& umap = _layerMap;
+   umap.clear();         // keeps its buckets from one call to the next
+   umap.reserve(2999);
    MDDState downState(trail,&_mddspec,(char*)alloca(sizeof(char)*_mddspec.layoutSizeDown()),Down);
    MDDState upState(trail,&_mddspec,(char*)alloca(sizeof(char)*_mddspec.layoutSizeUp()),Up);
    MDDState combinedState(trail,&_mddspec,(char*)alloca(sizeof(char)*_mddspec.layoutSizeCombined()),Bi);

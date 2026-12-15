@@ -197,15 +197,20 @@ void Element1DDC::post()
   _y->updateBounds(0,_t.size()-1);
   int yMin = _y->min(),yMax = _y->max();
   _endOfList = _y->min() - 1;
-  std::vector<int> sorted;
+  // The values of t reachable from D(y), sorted. Allocated on the solver's pool, like
+  // _values: the updates of z below can fail (failNow() longjmps), which would leak
+  // a local container.
+  int* sorted = new (cps) int[yMax - yMin + 1];
+  int nbSorted = 0;
   for(int k = yMin; k <= yMax;k++) 
     if (_y->contains(k)) 
-      sorted.push_back(_t[k]);    
-  std::sort(sorted.begin(),sorted.end());
+      sorted[nbSorted++] = _t[k];
+  std::sort(sorted,sorted + nbSorted);
   _nbv = 0;
-  _values = new (cps) DCIndex[sorted.size()];
+  _values = new (cps) DCIndex[nbSorted];
   int previous = sorted[0]-1; // so that the test below is false on first iteration
-  for(auto v : sorted) {
+  for(int si = 0; si < nbSorted; si++) {
+    const int v = sorted[si];
     if (v!=previous) {
       _values[_nbv]._v = v;
       _values[_nbv]._k = _endOfList; // end-of-list marker. _list is built after
@@ -215,7 +220,7 @@ void Element1DDC::post()
     previous = v;
   }
   int tMin = std::max(sorted[0],_z->min());         // use z.min and smallest in sorted
-  int tMax = std::min(*(sorted.end()-1),_z->max()); // use z.max and largest in sorted
+  int tMax = std::min(sorted[nbSorted-1],_z->max()); // use z.max and largest in sorted
   _z->updateBounds(tMin,tMax);
   int last = 0;
   // prune _z based on the values that do appear in _values (i.e., in _t)

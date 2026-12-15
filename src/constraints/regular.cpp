@@ -31,16 +31,24 @@ void Regular::post()
 {
    auto cp = _A->getSolver();
    auto states = _A->getStates();
-   auto finals = _A->getFinals();
+   const std::set<int>& finals = _A->getFinals();
    int start  = _A->getStart();
    int lb = 0,ub = _x.size();
    Factory::Veci q = Factory::intVarArray(cp,ub - lb + 1, states.first(),states.to());
-   auto tr = _A->transition();
    var<int>::Ptr first = q[0];
    using namespace Factory;
+   // Build the table constraints first and post them afterwards: posting can fail
+   // (failNow() longjmps), and the transition table and scopes are C++ containers,
+   // which must be gone by then. q and tabs live in the solver's store.
+   Constraint::Ptr* tabs = new (cp) Constraint::Ptr[ub];
+   {
+      const auto tr = _A->transition();
+      for(int k=0;k < ub;k++)
+         tabs[k] = table(std::vector<var<int>::Ptr> {q[k],_x[k],q[k+1]},tr);
+   }
    cp->post(first == start);
    for(int k=0;k < ub;k++)
-      cp->post(table(std::vector<var<int>::Ptr> {q[k],_x[k],q[k+1]},tr));
+      cp->post(tabs[k]);
    for(auto s : states) 
       if (finals.find(s) == finals.end())
          cp->post(q[ub] != s);

@@ -22,10 +22,19 @@
 #include "core/acstr.hpp"
 #include "core/solver.hpp"
 #include "mddstate.hpp"
+#include <unordered_map>
 
 class MDDNode;
 class MDDEdge;
 class MDDNodeFactory;
+
+// Hashing MDD states by content (used to merge equal states while building a layer).
+struct MDDStateHash {
+   std::size_t operator()(MDDState* s)  const noexcept { return s->hash();}
+};
+struct MDDStateEqual {
+   bool operator()(const MDDState* s1,const MDDState* s2) const { return *s1 == *s2;}
+};
 
 class MDD  : public Constraint {
 public:
@@ -82,6 +91,9 @@ protected:
    MDDNodeFactory* _nf;
    MDDStateFactory* _sf;
    int _lastTrimmedLayer;
+   // Working memory of buildNextLayer, which can fail (failNow() longjmps): a local
+   // map would leak, so the map is a member, emptied at each call.
+   std::unordered_map<MDDState*,MDDNode*,MDDStateHash,MDDStateEqual> _layerMap;
 };
 
 int bestValue(const MDD::Ptr m,var<int>::Ptr theVar);

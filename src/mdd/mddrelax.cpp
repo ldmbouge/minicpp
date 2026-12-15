@@ -673,8 +673,10 @@ int MDDRelax::splitNode(MDDNode* n,int l,MDDSplitter& splitter)
 }
 int MDDRelax::splitNodeForConstraintPriority(MDDNode* n,int l,MDDSplitter& splitter, int constraintPriority)
 {
-   std::vector<MDDState*> candidateStates;
-   std::vector<std::vector<MDDEdge::Ptr>> arcsPerCandidate;
+   std::vector<MDDState*>& candidateStates = _candidateStates;
+   std::vector<std::vector<MDDEdge::Ptr>>& arcsPerCandidate = _arcsPerCandidate;
+   candidateStates.clear();
+   _nbCandidates = 0;   // the inner vectors keep their capacity
    int lowest = l;
    MDDState* ms = nullptr;
    MDDState* existing = nullptr;
@@ -708,7 +710,10 @@ int MDDRelax::splitNodeForConstraintPriority(MDDNode* n,int l,MDDSplitter& split
             arcsPerCandidate[reuse].emplace_back(a);
          } else {
             candidateStates.emplace_back(ms);
-            arcsPerCandidate.emplace_back(std::vector<MDDEdge::Ptr>{a});
+            if (_nbCandidates == (int)arcsPerCandidate.size())
+               arcsPerCandidate.emplace_back();
+            arcsPerCandidate[_nbCandidates].clear();
+            arcsPerCandidate[_nbCandidates++].emplace_back(a);
          }
       } //out-comment
    } // end of loop over parents.
@@ -782,8 +787,10 @@ int MDDRelax::splitNodeForConstraintPriority(MDDNode* n,int l,MDDSplitter& split
 }
 int MDDRelax::splitNodeApprox(MDDNode* n,int l,MDDSplitter& splitter, int constraintPriority)
 {
-   std::map<std::vector<int>,MDDState*> equivalenceClasses;
-   std::multimap<std::vector<int>,MDDEdge::Ptr> arcsPerClass;
+   std::map<std::vector<int>,MDDState*>& equivalenceClasses = _equivalenceClasses;
+   std::multimap<std::vector<int>,MDDEdge::Ptr>& arcsPerClass = _arcsPerClass;
+   equivalenceClasses.clear();
+   arcsPerClass.clear();
    int lowest = l;
    MDDState* ms = nullptr;
    MDDState upState = n->getUpState();
@@ -800,7 +807,8 @@ int MDDRelax::splitNodeApprox(MDDNode* n,int l,MDDSplitter& splitter, int constr
          a->moveTo(bj,trail,mem);            
       } else { // There is an approximate match
          // So, if there is room create a new node
-         std::vector<int> equivalenceValue = _mddspec.equivalenceValue(*ms,n->getUpState(),constraintPriority);
+         _equivalenceValue = _mddspec.equivalenceValue(*ms,n->getUpState(),constraintPriority);
+         const std::vector<int>& equivalenceValue = _equivalenceValue;
          if (equivalenceClasses.count(equivalenceValue)) {
             auto existing = equivalenceClasses.at(equivalenceValue);
             if (ms != existing) {
@@ -817,7 +825,7 @@ int MDDRelax::splitNodeApprox(MDDNode* n,int l,MDDSplitter& splitter, int constr
 
    bool foundNonviableClass = false;
    for (auto it = equivalenceClasses.begin(); it != equivalenceClasses.end(); ++it) {
-      std::vector<int> equivalenceValue = it->first;
+      const std::vector<int>& equivalenceValue = it->first;   // a key of the map: no copy
       MDDState* newState = it->second;
       int nbk = (int)n->getNumChildren();
       bool keepArc[nbk];
@@ -987,10 +995,6 @@ void MDDRelax::splitLayers(bool approximate, int constraintPriority) // this can
       else l++;
    }
 }
-
-struct MDDStateEqual {
-   bool operator()(const MDDState* s1,const MDDState* s2) const { return *s1 == *s2;}
-};
 
 void MDDRelax::removeNode(MDDNode* node)
 {
