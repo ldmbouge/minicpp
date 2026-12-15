@@ -935,18 +935,42 @@ namespace Factory
     * @return a new BinPackingLoad constraint
     * @see BinPackingLoad
     */
+   template <class VecL,class VecB> Constraint::Ptr binPacking(const VecL& load,const VecB& bin,const std::vector<int>& w) {
+      std::vector<var<int>::Ptr> l(load.begin(),load.end()),b(bin.begin(),bin.end());
+      return new (l[0]->getSolver()) BinPackingLoad(l,b,w);
+   }
    /**
-    * Factory function: knapsack \f$\sum_i w_i x_i = c\f$ with every \f$x_i \in \{0,1\}\f$
-    * and non-negative weights (domain consistent).
+    * Factory function that returns a knapsack constraint: \f$\sum_i w_i x_i = c\f$ with every
+    * \f$x_i \in \{0,1\}\f$ (domain consistent).
+    * @param x a container of `n` 0/1 integer variables, one per item
+    * @param w the `n` (non-negative) item weights
+    * @param c the total weight of the items taken; a capacity is stated by its bounds
+    * @return a new Knapsack constraint
+    * @throws std::invalid_argument if `w` and `x` differ in size or a weight is negative
     * @see Knapsack
     */
    template <class Vec> Constraint::Ptr knapsack(const Vec& x,const std::vector<int>& w,var<int>::Ptr c) {
       std::vector<var<int>::Ptr> xs(x.begin(),x.end());
       return new (c->getSolver()) Knapsack(xs,w,c);
    }
-   template <class VecL,class VecB> Constraint::Ptr binPacking(const VecL& load,const VecB& bin,const std::vector<int>& w) {
-      std::vector<var<int>::Ptr> l(load.begin(),load.end()),b(bin.begin(),bin.end());
-      return new (l[0]->getSolver()) BinPackingLoad(l,b,w);
+   /**
+    * Factory function that returns the Dantzig (LP relaxation) bound of one knapsack row on a
+    * profit: given \f$obj = \sum_j p_j x_j\f$ (stated elsewhere) and the row
+    * \f$\sum_j w_j x_j \le b\f$, it enforces \f$obj \le LP(x)\f$ and shaves the \f$x_j\f$
+    * on that bound. Redundant: post it next to the row (e.g. knapsack()), one per row.
+    * @param x a container of `n` 0/1 integer variables, one per item
+    * @param p the `n` (non-negative) item profits
+    * @param w the `n` (non-negative) item weights in this row
+    * @param b the capacity of the row
+    * @param obj a variable equal to \f$\sum_j p_j x_j\f$ (e.g. the Factory::sum of the views `x[j] * p[j]`)
+    * @return a new KnapsackLPBound constraint
+    * @throws std::invalid_argument if `p`, `w` and `x` differ in size or an entry of `p` or `w` is negative
+    * @see KnapsackLPBound
+    */
+   template <class Vec> Constraint::Ptr knapsackLPBound(const Vec& x,const std::vector<int>& p,
+                                                        const std::vector<int>& w,int b,var<int>::Ptr obj) {
+      std::vector<var<int>::Ptr> xs(x.begin(),x.end());
+      return new (obj->getSolver()) KnapsackLPBound(xs,p,w,b,obj);
    }
    /**
     * Factory function: each value `v` in `low` is taken by at least `low[v]` variables of `xs`

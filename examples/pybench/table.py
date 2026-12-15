@@ -8,12 +8,8 @@ q = intVarArray(cp, n, 1, 4)
 cp.post(table(q, [[1, 2, 3], [3, 2, 1], [2, 1, 4]]))
 cp.post(q[1] != 2)
 
-def branch():
-    x = selectMin(q, lambda x: x.size > 1, lambda x: x.size)
-    if x is None:
-        return Branches()
-    c = x.min
-    return Branches(lambda: cp.post(x == c), lambda: cp.post(x != c))
+# firstFail: the unbound variable with the smallest domain (first on ties), x == min | x != min.
+branch = firstFail(cp, q)
 
 search = DFSearch(cp, branch)
 search.onSolution(lambda: print("sol =", q))

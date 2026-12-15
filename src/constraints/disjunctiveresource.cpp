@@ -50,27 +50,42 @@ int DisjunctiveResource::globalSlack() const
       }
       len += _dur[k];
    }
+   if (estMin == INT_MAX)                       // no unfixed task: no window to measure
+      return INT_MAX;
    return lctMax - estMin - len;
 }
 
 int DisjunctiveResource::localSlack() const
 {
    int const n = size();
-   std::vector<int> e(n), l(n), byEst(n), byLct(n);
+   if ((int)_e.size() != n) {
+      _e.resize(n);
+      _l.resize(n);
+      _byEst.resize(n);
+      _byLct.resize(n);
+   }
+   std::vector<int>& e = _e;
+   std::vector<int>& l = _l;
+   std::vector<int>& byEst = _byEst;
+   std::vector<int>& byLct = _byLct;
    for (int k = 0; k < n; k++) {
       e[k] = est(k);
       l[k] = lct(k);
       byEst[k] = byLct[k] = k;
    }
-   std::stable_sort(byEst.begin(), byEst.end(), [&](int a, int b) { return e[a] < e[b]; });
-   std::stable_sort(byLct.begin(), byLct.end(), [&](int a, int b) { return l[a] < l[b]; });
+   // Ties broken by task index: the order std::stable_sort gave, without its buffer.
+   std::sort(byEst.begin(), byEst.end(), [&](int a, int b) { return e[a] < e[b] || (e[a] == e[b] && a < b); });
+   std::sort(byLct.begin(), byLct.end(), [&](int a, int b) { return l[a] < l[b] || (l[a] == l[b] && a < b); });
    auto relevant = [&](int k) { return _dur[k] > 0; };
    auto unfixed  = [&](int k) { return l[k] - e[k] - _dur[k] > 0; };
 
    int slack = INT_MAX;
    int jjPrev = 0, jjLast = n - 1;
    for (int jj = n - 1; jj >= 0; jj--)
-      if (relevant(byLct[jj]) && unfixed(byLct[jj])) { jjLast = jj; break; }
+      if (relevant(byLct[jj]) && unfixed(byLct[jj])) {
+         jjLast = jj;
+         break;
+      }
    for (int ii = 0; ii < n; ii++) {
       int const i = byEst[ii];
       if (!(relevant(i) && unfixed(i))) continue;
@@ -80,7 +95,10 @@ int DisjunctiveResource::localSlack() const
       for (int jj = jjPrev; jj <= jjLast; jj++) {
          int const j = byLct[jj];
          if (!(relevant(j) && estMin < l[j])) continue;
-         if (first) { jjPrev = jj; first = false; }
+         if (first) {
+            jjPrev = jj;
+            first = false;
+         }
          if (estMin <= e[j]) len += _dur[j];
          if (unfixed(j)) slack = std::min(slack, l[j] - len);
       }

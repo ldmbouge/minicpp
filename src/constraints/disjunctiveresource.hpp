@@ -23,6 +23,12 @@ class DisjunctiveResource : public Constraint {
    std::vector<int>           _dur;
    std::vector<var<int>::Ptr> _succ;   // empty until posted
    bool                       _posted;
+   // Working memory of localSlack(), called by search heuristics at every node:
+   // sized on first use, never reallocated after (the task set is fixed once posted).
+   mutable std::vector<int>   _e;       ///< est of each task (working memory of localSlack)
+   mutable std::vector<int>   _l;       ///< lct of each task (working memory of localSlack)
+   mutable std::vector<int>   _byEst;   ///< tasks by increasing est (working memory of localSlack)
+   mutable std::vector<int>   _byLct;   ///< tasks by increasing lct (working memory of localSlack)
 public:
    typedef handle_ptr<DisjunctiveResource> Ptr;
    DisjunctiveResource(CPSolver::Ptr cp)
@@ -55,7 +61,24 @@ public:
 
    // Slack measures from CPTaskDisjunctive (getGlobalSlack / getLocalSlack).
    // Tasks with zero duration are ignored; only unfixed tasks bound the windows.
+   /**
+    * The global slack (objcp's getGlobalSlack): lctMax - estMin - len, where [estMin, lctMax)
+    * is the smallest window holding every unfixed task and len is the total duration of
+    * all the tasks.
+    * @return the global slack, or INT_MAX when no task is unfixed (objcp computes
+    *         MININT - MAXINT - len there, a signed overflow)
+    */
    int globalSlack() const;
+   /**
+    * The local slack (objcp's getLocalSlack): for each unfixed task i, scan the tasks j by
+    * increasing lct with est(i) < lct(j); len accumulates the durations of those with
+    * est(j) >= est(i), and each unfixed j gives lct(j) - len. The result is the smallest
+    * such value. As in objcp, est(i) is not subtracted (it is commented out there), so
+    * this is not the width of the window [est(i), lct(j)) minus len.
+    * Called by the jobshop heuristics at every node: it reuses member working memory and
+    * allocates nothing after its first call.
+    * @return the smallest value, or INT_MAX when no task is unfixed
+    */
    int localSlack() const;
 };
 

@@ -13,28 +13,25 @@ void CumulativeTT::post() {
          startMirror[i++] = -e;
       cp->post(new CumulativeTT(startMirror,_duration,_demand,_capa,false),false);
    }
+   _rects.resize(_start.size());
+   _profile.build(_rects.data(),_rects.size());   // sizes the profile's storage once
    propagate();
 }
 
-Profile *CumulativeTT::buildProfile() {
-    std::vector<Profile::Rectangle> inp;
-    for (auto i = 0u; i < _start.size(); i++) {
-        const auto maxS = _start[i]->max();
-        const auto minE = _end[i]->min();
-        if (minE > maxS) // mandatory part
-            inp.emplace_back(Profile::Rectangle(maxS, minE, _demand[i]));
-    }     
-    return new Profile(inp);   
-}  
-
 void CumulativeTT::propagate()
 {
-   std::unique_ptr<Profile> profile(buildProfile());
+   std::size_t nr = 0;
+   for (auto i = 0u; i < _start.size(); i++) {
+      const auto maxS = _start[i]->max();
+      const auto minE = _end[i]->min();
+      if (minE > maxS) // mandatory part
+         _rects[nr++] = Profile::Rectangle(maxS, minE, _demand[i]);
+   }
+   _profile.build(_rects.data(),nr);
+   const Profile* profile = &_profile;
    for (int i = 0u; i < profile->size(); i++)
-      if (profile->get(i).getHeight() > _capa) {
-         profile = nullptr;
+      if (profile->get(i).getHeight() > _capa)
          failNow();
-      }
    for (auto i = 0u; i < _start.size(); i++) {
       if (!_start[i]->isBound()) {
          int j = profile->rectangleIndex(_start[i]->min());
@@ -45,12 +42,7 @@ void CumulativeTT::propagate()
                t = std::min(profile->get(j).getEnd(), _start[i]->max());
             j++;
          }
-         TRYFAIL
-            _start[i]->removeBelow(t);
-         ONFAIL {
-            profile = nullptr; // deallocate and fail again
-            failNow();
-         } ENDFAIL;
+         _start[i]->removeBelow(t);
       }
    }
 }   

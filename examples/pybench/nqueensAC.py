@@ -9,12 +9,8 @@ cp.post(allDifferentAC([q[i] for i in range(n)]))
 cp.post(allDifferentAC([q[i] + i for i in range(n)]))
 cp.post(allDifferentAC([q[i] - i for i in range(n)]))
 
-def branch():
-    x = selectMin(q, lambda x: x.size > 1, lambda x: x.size)
-    if x is None:
-        return Branches()
-    c = x.min
-    return Branches(lambda: cp.post(x == c), lambda: cp.post(x != c))
+# firstFail: the unbound variable with the smallest domain (first on ties), x == min | x != min.
+branch = firstFail(cp, q)
 
 search = DFSearch(cp, branch)
 stat = search.solve()

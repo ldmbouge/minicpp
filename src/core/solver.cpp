@@ -29,6 +29,8 @@ CPSolver::CPSolver()
     _varId  = 0;
     _propagations = 0;
     _nbProp = 0;
+    _inRestore = false;
+    _inBranching = false;
     _ownsState = true;
 }
 

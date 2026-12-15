@@ -212,12 +212,12 @@ class MDDRelax : public MDD {
    // Working memory of splitNodeForConstraintPriority and splitNodeApprox. They run
    // during propagation and can fail (delState calls failNow(), which longjmps), so
    // locals owning memory would leak; these are emptied at the start of each call.
-   std::vector<MDDState*>                          _candidateStates;
-   std::vector<std::vector<MDDEdge::Ptr>>          _arcsPerCandidate;  // first _nbCandidates are in use
-   int                                             _nbCandidates = 0;
-   std::map<std::vector<int>,MDDState*>            _equivalenceClasses;
-   std::multimap<std::vector<int>,MDDEdge::Ptr>    _arcsPerClass;
-   std::vector<int>                                _equivalenceValue;
+   std::vector<MDDState*>                          _candidateStates;    ///< candidate split states (splitNodeForConstraintPriority)
+   std::vector<std::vector<MDDEdge::Ptr>>          _arcsPerCandidate;   ///< arcs of each candidate; the first _nbCandidates are in use
+   int                                             _nbCandidates = 0;   ///< candidates in use in _arcsPerCandidate
+   std::map<std::vector<int>,MDDState*>            _equivalenceClasses; ///< equivalence value -> state (splitNodeApprox)
+   std::multimap<std::vector<int>,MDDEdge::Ptr>    _arcsPerClass;       ///< equivalence value -> its arcs (splitNodeApprox)
+   std::vector<int>                                _equivalenceValue;   ///< equivalence value of the current arc (splitNodeApprox)
    //const MDDState& pickReference(int layer,int layerSize);
    void buildNextRestrictedLayer(unsigned int i);
    void splitRestrictedNode(MDDNode* n, int l, MDDSplitter& splitter);

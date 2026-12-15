@@ -18,35 +18,30 @@
 #include <assert.h>
 #include <algorithm>
 
-Profile::Profile(const std::vector<Rectangle> &ar) {
-    _profile = new Rectangle[ar.size() * 2 + 2];
-    _psz = 0;  
-   std::vector<Point> point(ar.size() * 2 + 2);
-   const auto sz = ar.size();
-   auto i = 0u;
-   for (const auto &p : ar) {
-       point[i]      = Point { p._start,   p._height };
-       point[i + sz] = Point { p._end  , - p._height };
-      i++;      
+void Profile::build(const Rectangle* ar,std::size_t sz)
+{
+   const std::size_t np = sz * 2 + 2;
+   if (_point.size() < np)   _point.resize(np);     // grow only: no allocation once sized
+   if (_profile.size() < np) _profile.resize(np);
+   _psz = 0;
+   for (auto i = 0u; i < sz; i++) {
+      _point[i]      = Point { ar[i]._start,   ar[i]._height };
+      _point[i + sz] = Point { ar[i]._end  , - ar[i]._height };
    }
-   point[2 * sz]     = Point { std::numeric_limits<int>::min(), 0 };
-   point[2 * sz + 1] = Point { std::numeric_limits<int>::max(), 0 };
-   std::sort(point.begin(), point.end(),
+   _point[2 * sz]     = Point { std::numeric_limits<int>::min(), 0 };
+   _point[2 * sz + 1] = Point { std::numeric_limits<int>::max(), 0 };
+   const auto first = _point.begin(), last = _point.begin() + np;
+   std::sort(first, last,
              [](const auto& p1,const auto& p2) { return p1._key < p2._key; });
-  
    int sweepHeight = 0;
-   int sweepTime = point[0]._key;
-   for (const auto& [t,h] : point) {
-     if (t != sweepTime) {
-         assert(_psz < (ar.size() * 2 + 2));       
+   int sweepTime = first->_key;
+   for (auto it = first; it != last; ++it) {
+      const auto [t,h] = *it;
+      if (t != sweepTime) {
+         assert(_psz < np);
          _profile[_psz++] = Rectangle(sweepTime, t, sweepHeight);
          sweepTime = t;
-     }
-     sweepHeight += h;
+      }
+      sweepHeight += h;
    }
-}
-
-Profile::~Profile()
-{
-   delete []_profile;  
 }

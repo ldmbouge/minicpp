@@ -74,8 +74,9 @@ class NegTableCT : public Constraint { // no row of table may equal (x0,...,xk)
    std::vector<std::vector<StaticBitSet<>>>            _conflicts; // _conflicts[i][v - _mins[i]] = tuples with x_i = v
    // Working memory of propagate(), sized in post(): failNow() longjmps out of
    // propagate(), so locals owning memory would leak.
-   StaticBitSet<>                                      _menacing,_conflictsi;
-   std::vector<long long>                              _sizes;
+   StaticBitSet<>                                      _menacing;   ///< tuples whose every value is still in its domain
+   StaticBitSet<>                                      _conflictsi; ///< tuples compatible with D(x_i) (scratch for _menacing)
+   std::vector<long long>                              _sizes;      ///< domain sizes, read once per propagation
 public:
    template <class Vec> NegTableCT(const Vec& x, const std::vector<std::vector<int>>& table)
       : Constraint(x[0]->getSolver()),

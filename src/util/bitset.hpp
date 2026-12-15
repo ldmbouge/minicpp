@@ -56,11 +56,13 @@ public:
          _words.back() = BW::lastWord(sz);
    }
    StaticBitSet(StaticBitSet&& bs) : _words(std::move(bs._words)),_sz(bs._sz) {}
+   /** Move assignment: takes the words and size of `bs`. @param bs the set moved from @return *this */
    StaticBitSet& operator=(StaticBitSet&& bs) = default;
   //W operator[] (int i) { return _words[i];}
    W operator[] (int i) const { return _words[i];}
    void clear()                     { std::fill(_words.begin(),_words.end(),W(0));}
-   void fill() {                                    // every bit 0..sz-1 set
+   /** Sets every bit 0..size-1 (the bits past the size stay clear). */
+   void fill() {
       std::fill(_words.begin(),_words.end(),W(BW::all));
       if (_sz % BW::bits)
          _words.back() = BW::lastWord(_sz);

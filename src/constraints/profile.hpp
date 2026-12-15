@@ -48,12 +48,25 @@ public:
      }
   };
 private:  
-    Rectangle *_profile;
-    std::size_t _psz;
+   std::vector<Rectangle> _profile;   ///< the first _psz entries are the profile
+   std::vector<Point>     _point;     ///< sweep events (working memory of build)
+   std::size_t            _psz;       ///< the number of rectangles in the profile
 public:
    typedef handle_ptr<Profile> Ptr;  
-   Profile(const std::vector<Rectangle>& ar);
-   ~Profile();
+   /** An empty profile, to be filled by build(). */
+   Profile() : _psz(0) {}
+   /**
+    * The profile of the rectangles `ar`.
+    * @param ar the rectangles (task parts with their heights)
+    */
+   Profile(const std::vector<Rectangle>& ar) : _psz(0) { build(ar.data(),ar.size()); }
+   /**
+    * (Re)build the profile of the n rectangles ar[0..n-1]. The storage is reused: once
+    * it has grown to 2n+2 entries, rebuilding with at most n rectangles allocates nothing.
+    * @param ar the rectangles, ar[0..n-1]
+    * @param n the number of rectangles
+    */
+   void build(const Rectangle* ar,std::size_t n);
    int rectangleIndex(int t) const noexcept {
      for (auto i = 0u; i < _psz; i++) 
         if (_profile[i].contains(t))

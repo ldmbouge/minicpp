@@ -105,11 +105,8 @@ if rows * rowRuleLen < cols * colRuleLen:
 else:
     order = [x[r][c] for c in range(cols) for r in range(rows)]
 
-def branch():
-    for v in order:
-        if not v.isBound:
-            return Branches(lambda: cp.post(v == 1), lambda: cp.post(v == 0))
-    return Branches()
+# forall k: label order[k], trying 1 first (x == 1, else x == 0).
+branch = forall(cp, range(len(order)), lambda k: label(cp, order[k], lambda v: -v))
 
 def show():
     for row in x:

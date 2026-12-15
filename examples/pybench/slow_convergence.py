@@ -2,10 +2,8 @@
 # Port of examples/basic/slow_convergence.cpp: a propagation stress test.
 # Usage: slow_convergence.py [n >= 1 (100)]
 #
-# The C++ search is forall(k in vars) label(vars[k]): label the variables in
-# declaration order (y, then x), trying x == min(x) then x != min(x). Since
-# every variable before the current one is bound, this is the same as always
-# branching on the first unbound variable.
+# Search, as in C++: forall(k in vars) label(vars[k]): label the variables in
+# declaration order (y, then x), trying x == min(x), else x != min(x).
 import sys
 import time
 from minicpp import *
@@ -29,14 +27,10 @@ cp.post(y[0] >= n)
 
 allv = [y[i] for i in range(n + 1)] + [x[i] for i in range(n + 1)]
 
-def label():
-    v = next((v for v in allv if not v.isBound), None)
-    if v is None:
-        return Branches()
-    c = v.min
-    return Branches(lambda: cp.post(v == c), lambda: cp.post(v != c))
+# forall k: label allv[k] (in order, smallest value first).
+labeling = forall(cp, range(len(allv)), lambda k: label(cp, allv[k]))
 
-search = DFSearch(cp, label)
+search = DFSearch(cp, labeling)
 search.onSolution(lambda: print("x =", x, "\ny =", y))
 stat = search.solve(lambda s: s.numberOfSolutions() >= 1)
 print(f"Execution Time(WC): {int((time.perf_counter() - start) * 1000)} ms")

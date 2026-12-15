@@ -38,18 +38,40 @@ bool holds(const Atom& a,const Sol& s) {
    }
    return false;
 }
-bool holds(const Conj& c,const Sol& s) { for (auto& a : c) if (!holds(a,s)) return false; return true;}
-bool holds(const Disj& d,const Sol& s)   { for (auto& c : d) if (holds(c,s)) return true; return false;}
+bool holds(const Conj& c,const Sol& s) {
+   for (auto& a : c)
+      if (!holds(a,s))
+         return false;
+   return true;
+}
+bool holds(const Disj& d,const Sol& s) {
+   for (auto& c : d)
+      if (holds(c,s))
+         return true;
+   return false;
+}
 
 // state one atom inside a clause, over the clause's clones
 void stateAtom(CDisjunction::Clause& c,const Atom& a,const std::vector<var<int>::Ptr>& x) {
    switch (a.kind) {
-      case EQ:  c.post(equal(c[x[a.x]],c[x[a.y]],a.k)); break;
-      case NE:  c.post(notEqual(c[x[a.x]],c[x[a.y]],a.k)); break;
-      case LE:  c.post(c[x[a.x]] <= c[x[a.y]] + a.k); break;
-      case ULE: c.post(c[x[a.x]] <= a.k); break;
-      case UGE: c.post(c[x[a.x]] >= a.k); break;
-      case UNE: c.post(c[x[a.x]] != a.k); break;
+      case EQ:
+         c.post(equal(c[x[a.x]],c[x[a.y]],a.k));
+         break;
+      case NE:
+         c.post(notEqual(c[x[a.x]],c[x[a.y]],a.k));
+         break;
+      case LE:
+         c.post(c[x[a.x]] <= c[x[a.y]] + a.k);
+         break;
+      case ULE:
+         c.post(c[x[a.x]] <= a.k);
+         break;
+      case UGE:
+         c.post(c[x[a.x]] >= a.k);
+         break;
+      case UNE:
+         c.post(c[x[a.x]] != a.k);
+         break;
    }
 }
 
@@ -96,7 +118,11 @@ bool referenceCD(Doms& D,const std::vector<Disj>& ds) {
          for (auto& cl : d) {
             const Atom& a = cl[0];
             Doms S(n);
-            forAll(D,[&](const Sol& s) { if (holds(a,s)) for (int i = 0; i < n; i++) S[i].insert(s[i]); });
+            forAll(D,[&](const Sol& s) {
+               if (holds(a,s))
+                  for (int i = 0; i < n; i++)
+                     S[i].insert(s[i]);
+            });
             const bool live = !S[a.x].empty();
             if (!live) continue;
             anyLive = true;
@@ -111,7 +137,10 @@ bool referenceCD(Doms& D,const std::vector<Disj>& ds) {
             if (free[i]) continue;
             std::set<int> nd;
             for (int v : D[i]) if (U[i].count(v)) nd.insert(v);
-            if (nd.size() != D[i].size()) { D[i] = nd; changed = true; }
+            if (nd.size() != D[i].size()) {
+               D[i] = nd;
+               changed = true;
+            }
             if (nd.empty()) return false;
          }
       }
@@ -148,7 +177,10 @@ void testMax() {   // objcp Clo/cdisj/main.m
    assert(m->min() == 5 && m->max() == 11);     // the inequalities alone give 5..20
    DFSearch search(cp,firstFail(cp,{x,y,m}));
    int nbSol = 0;
-   search.onSolution([&] { nbSol++; assert(m->min() == std::max(x->min(),y->min())); });
+   search.onSolution([&] {
+      nbSol++;
+      assert(m->min() == std::max(x->min(),y->min()));
+   });
    auto st = search.solve();
    assert(nbSol == 6 * 8 && st.numberOfFailures() == 0);
 }
@@ -280,12 +312,24 @@ void testRandomSearch(int nbInst) {
       bool rootFailed = false;
       TRYFAIL
          switch (base.kind) {   // base constraint on the originals
-            case EQ:  cp->post(equal(x[base.x],x[base.y],base.k)); break;
-            case NE:  cp->post(notEqual(x[base.x],x[base.y],base.k)); break;
-            case LE:  cp->post(x[base.x] <= x[base.y] + base.k); break;
-            case ULE: cp->post(x[base.x] <= base.k); break;
-            case UGE: cp->post(x[base.x] >= base.k); break;
-            case UNE: cp->post(x[base.x] != base.k); break;
+            case EQ:
+               cp->post(equal(x[base.x],x[base.y],base.k));
+               break;
+            case NE:
+               cp->post(notEqual(x[base.x],x[base.y],base.k));
+               break;
+            case LE:
+               cp->post(x[base.x] <= x[base.y] + base.k);
+               break;
+            case ULE:
+               cp->post(x[base.x] <= base.k);
+               break;
+            case UGE:
+               cp->post(x[base.x] >= base.k);
+               break;
+            case UNE:
+               cp->post(x[base.x] != base.k);
+               break;
          }
          for (auto& d : ds) postDisj(cp,d,x);
       ONFAIL

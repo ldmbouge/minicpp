@@ -417,6 +417,15 @@ PYBIND11_MODULE(minicpp,m) {
       if (x.size() == 0) throw std::invalid_argument("lexLeq(x,y): x and y must not be empty");
       return Factory::lexLeq(x,y);
    };
+   // knapsack(x, w, c): sum_j w[j] * x[j] == c, domain consistent (x 0/1, w >= 0).
+   m.def("knapsack",&Factory::knapsack<Factory::Veci>,py::arg("x"),py::arg("w"),py::arg("c"));
+   m.def("knapsack",&Factory::knapsack<std::vector<var<int>::Ptr>>,py::arg("x"),py::arg("w"),py::arg("c"));
+   // knapsackLPBound(x, p, w, b, obj): obj <= the Dantzig (LP) bound of the row
+   // sum_j w[j] * x[j] <= b, obj being sum_j p[j] * x[j]; fixes x[j] that cannot reach min(obj).
+   m.def("knapsackLPBound",&Factory::knapsackLPBound<Factory::Veci>,
+         py::arg("x"),py::arg("p"),py::arg("w"),py::arg("b"),py::arg("obj"));
+   m.def("knapsackLPBound",&Factory::knapsackLPBound<std::vector<var<int>::Ptr>>,
+         py::arg("x"),py::arg("p"),py::arg("w"),py::arg("b"),py::arg("obj"));
    m.def("cdisj",&Factory::cdisj,py::arg("cp"),"A new, empty constructive disjunction: add clauses, then post it.");
    m.def("lexLeq",[lexLeq](const Factory::Veci& x,const Factory::Veci& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"));
    m.def("lexLeq",[lexLeq](const std::vector<var<int>::Ptr>& x,const std::vector<var<int>::Ptr>& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"));
@@ -493,6 +502,34 @@ PYBIND11_MODULE(minicpp,m) {
    // The first variable passing the test, or None.
    m.def("selectFirst",static_cast<var<int>::Ptr (*)(const Factory::Veci&,FVInt2Bool)>(&selectFirst));
    m.def("selectFirst",static_cast<var<int>::Ptr (*)(const std::vector<var<int>::Ptr>&,FVInt2Bool)>(&selectFirst));
+   // forall(cp, S, [suchThat,] [order,] body): objcp's forall:suchThat:orderedBy:do: (see
+   // search.hpp). S is any sequence of ints; body(i) returns Branches, empty once i is done.
+   // Order keys are any Python objects compared with <, so a tuple gives "then:" ties.
+   using IntSet   = std::vector<int>;
+   using IntTest  = std::function<bool(int)>;
+   using IntKey   = std::function<py::object(int)>;
+   using IntBody  = std::function<Branches(int)>;
+   m.def("forall",[](CPSolver::Ptr cp,const IntSet& S,IntBody body) {
+      return forall(cp,S,std::move(body));
+   },py::arg("cp"),py::arg("S"),py::arg("body"));
+   m.def("forall",[](CPSolver::Ptr cp,const IntSet& S,IntKey order,IntBody body) {
+      return forall(cp,S,std::move(order),std::move(body));
+   },py::arg("cp"),py::arg("S"),py::arg("order"),py::arg("body"));
+   m.def("forall",[](CPSolver::Ptr cp,const IntSet& S,IntTest suchThat,IntKey order,IntBody body) {
+      return forall(cp,S,std::move(suchThat),std::move(order),std::move(body));
+   },py::arg("cp"),py::arg("S"),py::arg("suchThat"),py::arg("order"),py::arg("body"));
+   // label(cp, x, [o1, [o2]]): one step of objcp's label: x [by: o1 [then: o2]]: try the
+   // value v with the smallest key (default: the smallest v), else remove it; empty
+   // Branches once x is bound.
+   m.def("label",[](CPSolver::Ptr cp,var<int>::Ptr x) {
+      return label(cp,x);
+   },py::arg("cp"),py::arg("x"));
+   m.def("label",[](CPSolver::Ptr cp,var<int>::Ptr x,IntKey o1) {
+      return label(cp,x,std::move(o1));
+   },py::arg("cp"),py::arg("x"),py::arg("by"));
+   m.def("label",[](CPSolver::Ptr cp,var<int>::Ptr x,IntKey o1,IntKey o2) {
+      return label(cp,x,std::move(o1),std::move(o2));
+   },py::arg("cp"),py::arg("x"),py::arg("by"),py::arg("then"));
    m.def("indomain_min",static_cast<Branches (*)(CPSolver::Ptr,var<int>::Ptr)>(&indomain_min));
    m.def("indomain_max",static_cast<Branches (*)(CPSolver::Ptr,var<int>::Ptr)>(&indomain_max));
    // selectFirstUnbound(xs): the first unbound variable of xs (in order), or None.

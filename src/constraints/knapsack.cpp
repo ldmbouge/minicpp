@@ -144,3 +144,99 @@ void Knapsack::propagate()
       if (!keep1[i] && _x[i]->contains(1)) _x[i]->remove(1);
    }
 }
+
+KnapsackLPBound::KnapsackLPBound(const std::vector<var<int>::Ptr>& x,const std::vector<int>& p,
+                                 const std::vector<int>& w,int b,var<int>::Ptr obj)
+   : Constraint(obj->getSolver()),_x(x),_p(p),_w(w),_b(b),_obj(obj),_order(x.size())
+{
+   if (p.size() != x.size() || w.size() != x.size())
+      throw std::invalid_argument("knapsackLPBound: x, p and w must have the same size");
+   for (auto j = 0u; j < x.size(); j++)
+      if (p[j] < 0 || w[j] < 0)
+         throw std::invalid_argument("knapsackLPBound: profits and weights must be non-negative");
+   std::iota(_order.begin(),_order.end(),0);
+   // decreasing p/w (cross-multiplied, exact; w == 0 first), ties by index
+   std::sort(_order.begin(), _order.end(), [&](int a, int b) {
+       const auto l = (long long)_p[a] * _w[b];
+       const auto r = (long long)_p[b] * _w[a];
+       return l > r || (l == r && a < b);
+   });
+}
+
+long long KnapsackLPBound::lp(long long fp,long long cap,int skip) const
+{
+   long long ub = fp;
+   for (const int j : _order) {
+      if (j == skip || _x[j]->isBound()) continue;
+      if (_w[j] <= cap) {
+          ub  += _p[j];
+          cap -= _w[j];
+      } else {
+          ub += (long long)_p[j] * cap / _w[j];
+          break;
+      }   // fractional item, rounded down
+   }
+   return ub;
+}
+
+void KnapsackLPBound::post()
+{
+   for (auto& xj : _x) {
+      xj->updateBounds(0,1);
+      xj->propagateOnBoundChange(this);
+   }
+   _obj->propagateOnBoundChange(this);
+   propagate();
+}
+
+void KnapsackLPBound::propagate()
+{
+   // fp: profit of the items already packed (x_j bound to 1);
+   // cap: capacity of the row left after packing them.
+   long long fp = 0, cap = _b;
+   for (auto j = 0u; j < _x.size(); j++)
+      if (_x[j]->isBound() && _x[j]->min() == 1) {
+         fp += _p[j];
+         cap -= _w[j];
+      }
+   if (cap < 0)                                // the packed items already overflow the row
+      failNow();
+
+   // 1. Bound. ub = fp + the best (fractional) fill of cap with the free items: no
+   //    solution below this node earns more, so the profit obj is at most ub.
+   const long long ub = lp(fp,cap,-1);
+   if (ub < _obj->max())
+      _obj->removeAbove((int)ub);
+
+   // 2. Shaving on the LP. Branch and bound keeps min(obj) above the incumbent, so every
+   //    solution still wanted earns at least `target`. As in shaving, each free x_j is
+   //    probed with both of its values, and a value whose probe fails is removed. The
+   //    probe is not a full propagation, only this row's LP bound recomputed with x_j
+   //    forced: it fails when that bound drops below target. Nothing is posted or
+   //    trailed, so a probe costs O(n) and a pass O(n^2). This is reduced-cost fixing
+   //    done exactly: the usual O(1) test, ub - |p_j - lambda w_j| < target, is weaker.
+   const long long target = _obj->min();
+   if (ub < target)                            // nothing below this node is good enough
+      failNow();
+   for (auto j = 0u; j < _x.size(); j++) {
+      if (_x[j]->isBound()) continue;
+      // Probe x_j = 0: the bound without item j. If it fails, j must be packed.
+      if (lp(fp,cap,(int)j) < target) {
+         _x[j]->assign(1);
+         // j is now bound to 1, and lp() skips bound items, so its profit and weight
+         // must go into fp and cap for the tests on the next items.
+         fp += _p[j];
+         cap -= _w[j];
+         if (cap < 0) failNow();
+         continue;
+      }
+      // Probe x_j = 1: pack j first, then bound the rest. If j does not fit, or the
+      // probe fails, j must be left out.
+      if (_w[j] > cap || lp(fp + _p[j],cap - _w[j],(int)j) < target)
+         _x[j]->remove(1);
+   }
+   // One pass, not a shaving fixpoint: an item probed before a later fixing is not
+   // probed again here. But each fixing changes an x_j, which schedules this constraint
+   // again (fixpoint() clears its scheduled flag before calling propagate()), so the
+   // solver repeats the pass until nothing changes.
+}

@@ -20,15 +20,11 @@ cp.post(cd)
 print("root: x =", x, ", y =", y, ", m =", m)
 
 order = [x, y, m]
-def label():                                  # first unbound in order, smallest value first
-    for v in order:
-        if not v.isBound:
-            a = v.min
-            return minicpp.Branches(lambda: cp.post(v == a), lambda: cp.post(v != a))
-    return minicpp.Branches()
+# forall k: label order[k] (in order, smallest value first).
+labeling = minicpp.forall(cp, range(len(order)), lambda k: minicpp.label(cp, order[k]))
 
 sols = []
-search = minicpp.DFSearch(cp, label)
+search = minicpp.DFSearch(cp, labeling)
 search.onSolution(lambda: sols.append((x.min, y.min, m.min)))
 stat = search.solve()
 for s in sols:

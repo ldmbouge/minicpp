@@ -1052,20 +1052,44 @@ template <class Container> std::function<Branches(void)> firstFailInterchangeabl
 }
 
 /**
- * Braced lists of variables, e.g. inputOrderIncreasing(cp,{x,y,m}) or firstFail(cp,{x,y}):
- * a template cannot deduce its container from {...}, so these take an initializer_list
- * (copied into the heuristic's closure).
+ * A braced list of variables, e.g. inputOrderIncreasing(cp,{x,y,m}) or firstFail(cp,{x,y}):
+ * a template cannot deduce its container from {...}, so the overloads below take this
+ * initializer_list and copy it into the heuristic's closure.
  */
 using VarList = std::initializer_list<var<int>::Ptr>;
+/**
+ * firstFail over a braced list of variables, e.g. firstFail(cp,{x,y}).
+ * @param cp the solver
+ * @param c the variables, copied
+ * @return the branching of firstFail(cp,std::vector<var<int>::Ptr>(c))
+ */
 inline std::function<Branches(void)> firstFail(CPSolver::Ptr cp,VarList c) {
    return firstFail(cp,std::vector<var<int>::Ptr>(c));
 }
+/**
+ * inputOrderIncreasing over a braced list of variables, e.g. inputOrderIncreasing(cp,{x,y,m}).
+ * @param cp the solver
+ * @param c the variables, copied
+ * @return the branching of inputOrderIncreasing(cp,std::vector<var<int>::Ptr>(c))
+ */
 inline std::function<Branches(void)> inputOrderIncreasing(CPSolver::Ptr cp,VarList c) {
    return inputOrderIncreasing(cp,std::vector<var<int>::Ptr>(c));
 }
+/**
+ * inputOrderDecreasing over a braced list of variables, e.g. inputOrderDecreasing(cp,{x,y}).
+ * @param cp the solver
+ * @param c the variables, copied
+ * @return the branching of inputOrderDecreasing(cp,std::vector<var<int>::Ptr>(c))
+ */
 inline std::function<Branches(void)> inputOrderDecreasing(CPSolver::Ptr cp,VarList c) {
    return inputOrderDecreasing(cp,std::vector<var<int>::Ptr>(c));
 }
+/**
+ * firstFailInterchangeable over a braced list of variables.
+ * @param cp the solver
+ * @param c the variables, copied
+ * @return the branching of firstFailInterchangeable(cp,std::vector<var<int>::Ptr>(c))
+ */
 inline std::function<Branches(void)> firstFailInterchangeable(CPSolver::Ptr cp,VarList c) {
    return firstFailInterchangeable(cp,std::vector<var<int>::Ptr>(c));
 }

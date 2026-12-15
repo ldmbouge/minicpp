@@ -73,7 +73,7 @@ protected:
    const SearchStatistics*                _stats;     // live statistics of the running search
    std::vector<std::function<bool(void)>> _limits;    // isExceeded() of the scoped limits...
    trail<int>                             _nbLimits;  // ...entered on the current path: the first _nbLimits
-   bool                                   _ownsState; // false for a sub-solver: _sm and _store are its parent's
+   bool                                   _ownsState; ///< false for a sub-solver: _sm and _store are its parent's
 public:
    template<typename T> friend class var;
    typedef handle_ptr<CPSolver> Ptr;
@@ -82,6 +82,8 @@ public:
     * A sub-solver: it shares the trail and storage of `parent` (so its variables and
     * constraints backtrack with the parent's search) but has its own propagation queue,
     * so it can run a fixpoint, and fail, in isolation. Used by CDisjunction.
+    * The parent must outlive the sub-solver, which does not free the shared state.
+    * @param parent the solver whose trail and storage are shared
     */
    explicit CPSolver(CPSolver* parent);
    ~CPSolver();
@@ -106,11 +108,18 @@ public:
     void onFixpoint(std::function<void(void)>& cb) { _onFix.emplace_back(cb);}
     void notifyFixpoint();
     void fixpoint();
-    // Drop whatever is still scheduled (after a failure outside fixpoint()).
+    /**
+     * Unschedules every constraint still in the propagation queue. fixpoint() does it on
+     * failure; call it after a failure caught outside fixpoint() (e.g. in post).
+     */
     void clearQueue() {
        while (!_queue.empty())
           _queue.deQueue()->setScheduled(false);
     }
+    /**
+     * Adds to the propagation count reported in the statistics (e.g. a sub-solver's).
+     * @param n the number of propagations to add
+     */
     void addPropagations(unsigned long long n) noexcept { _propagations += n;}
     void post(Constraint::Ptr c,bool enforceFixPoint=true);
     void post(ConstraintDesc::Ptr c,bool enforceFixPoint=true);

@@ -4,9 +4,8 @@
 # Place n marks m[1] = 0 < m[2] < ... < m[n] so that all pairwise distances
 # are different, minimizing the ruler length m[n].
 #
-# The C++ search is forall(i in 1..n) label(m[i]): label m[1..n] in order,
-# trying m[i] == min then m[i] != min. Since every mark before the current
-# one is bound, this is the same as always branching on the first unbound mark.
+# Search, as in C++: forall(i in 1..n) label(m[i]): label m[1..n] in order,
+# trying m[i] == min, else m[i] != min.
 #
 # Usage: golomb.py [n >= 3 (10)]
 import sys
@@ -40,14 +39,10 @@ cp.post(allDifferentAC(ad))
 
 marks = m[1:]
 
-def label():
-    v = next((v for v in marks if not v.isBound), None)
-    if v is None:
-        return Branches()
-    c = v.min
-    return Branches(lambda: cp.post(v == c), lambda: cp.post(v != c))
+# forall i: label marks[i] (in order, smallest value first).
+labeling = forall(cp, range(len(marks)), lambda i: label(cp, marks[i]))
 
-search = DFSearch(cp, label)
+search = DFSearch(cp, labeling)
 search.onSolution(lambda: print(f"length = {m[n].min}\tmarks: " + " ".join(str(v.min) for v in marks)))
 stat = search.optimize(minimize(m[n]))
 print(stat)

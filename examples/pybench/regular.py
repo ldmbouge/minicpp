@@ -13,12 +13,8 @@ a = automaton(cp, 1, 10, 1, 5, 1, {5}, tf)
 # cp.post(q[1] != 2)   # that would make it infeasible.
 cp.post(regular(q, a))
 
-def branch():
-    x = selectMin(q, lambda x: x.size > 1, lambda x: x.size)
-    if x is None:
-        return Branches()
-    c = x.min
-    return Branches(lambda: cp.post(x == c), lambda: cp.post(x != c))
+# firstFail: the unbound variable with the smallest domain (first on ties), x == min | x != min.
+branch = firstFail(cp, q)
 
 search = DFSearch(cp, branch)
 search.onSolution(lambda: print("sol =", q))

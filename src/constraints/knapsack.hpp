@@ -33,17 +33,77 @@
  * Weights must be non-negative; c is restricted to [0, sum(w)].
  */
 class Knapsack : public Constraint {
-   std::vector<var<int>::Ptr> _x;
-   std::vector<int>           _w;
-   var<int>::Ptr              _c;
-   int                     _nbWords;   // 64-bit words per layer, for sums 0..max(c) at post
-   std::vector<uint64_t>   _fwd;       // layer i (sums of items 0..i-1) at [i * _nbWords]
-   std::vector<uint64_t>   _bwd,_tmp;  // backward layer being built, and scratch
-   std::vector<char>       _keep0,_keep1; // per item: value 0 / 1 supported
+   std::vector<var<int>::Ptr> _x;      ///< the items' 0/1 variables
+   std::vector<int>           _w;      ///< the items' weights
+   var<int>::Ptr              _c;      ///< the total weight
    // All working memory is allocated in post(): failNow() longjmps out of
    // propagate(), so locals with destructors would leak.
+   int                     _nbWords;   ///< 64-bit words per layer, for sums 0..max(c) at post
+   std::vector<uint64_t>   _fwd;       ///< layer i (sums of items 0..i-1) at [i * _nbWords]
+   std::vector<uint64_t>   _bwd;       ///< backward layer being built (working memory)
+   std::vector<uint64_t>   _tmp;       ///< scratch layer (working memory)
+   std::vector<char>       _keep0;     ///< per item: value 0 supported (working memory)
+   std::vector<char>       _keep1;     ///< per item: value 1 supported (working memory)
 public:
+   /**
+    * @param x the items' 0/1 variables
+    * @param w the items' weights, one per variable, non-negative
+    * @param c the total weight
+    * @throws std::invalid_argument if `w` and `x` differ in size or a weight is negative
+    */
    Knapsack(const std::vector<var<int>::Ptr>& x,const std::vector<int>& w,var<int>::Ptr c);
+   /** Restricts every x[i] to {0,1} and c to [0, sum(w)], sizes the working memory, then propagates. */
    void post() override;
+   /** Rebuilds the forward and backward layers and removes the unsupported values of the x[i] and c. */
+   void propagate() override;
+};
+
+/**
+ * @brief Dantzig bound linking one knapsack row to a profit objective, for 0/1 variables.
+ *
+ * The bound:
+ *    obj = sum_j p_j x_j  (stated elsewhere)  and  sum_j w_j x_j <= b
+ *    ==>  obj <= LP(x) = the optimum of the LP relaxation of the row, given the fixed x_j.
+ * LP(x) is the greedy fill of the remaining capacity with the free items in decreasing
+ * p_j / w_j order, the last item taken fractionally (rounded down). Propagation:
+ *  - bound:  obj <= LP(x);
+ *  - shaving on the LP: each free x_j is probed with both values, and v is removed when
+ *    LP(x | x_j = v) < min(obj). The probe is this bound alone, not a full propagation
+ *    (an exact form of reduced-cost fixing).
+ * Profits and weights must be non-negative. propagate() allocates nothing.
+ */
+class KnapsackLPBound : public Constraint {
+   std::vector<var<int>::Ptr> _x;       ///< the items' 0/1 variables
+   std::vector<int>           _p;       ///< the items' profits
+   std::vector<int>           _w;       ///< the items' weights in this row
+   int                        _b;       ///< the row's capacity
+   var<int>::Ptr              _obj;     ///< the profit, equal to sum_j p_j x_j
+   std::vector<int>           _order;   ///< items by decreasing p_j / w_j, ties by index (set in the constructor)
+   /**
+    * The LP bound of the free items: fp plus the greedy fill of cap with the unbound
+    * items other than `skip`, in _order, the last one taken fractionally (rounded down).
+    * @param fp the profit already counted (the packed items, and any item forced in)
+    * @param cap the capacity left for the free items
+    * @param skip an item to leave out, or -1 for none
+    * @return an upper bound on the profit of any completion
+    */
+   long long lp(long long fp,long long cap,int skip) const;
+public:
+   /**
+    * @param x the items' 0/1 variables
+    * @param p the items' profits, one per variable, non-negative
+    * @param w the items' weights in this row, one per variable, non-negative
+    * @param b the row's capacity
+    * @param obj a variable equal to sum_j p_j x_j (stated elsewhere)
+    * @throws std::invalid_argument if `p`, `w` and `x` differ in size or an entry of `p` or `w` is negative
+    */
+   KnapsackLPBound(const std::vector<var<int>::Ptr>& x,const std::vector<int>& p,
+                   const std::vector<int>& w,int b,var<int>::Ptr obj);
+   /** Restricts every x[j] to {0,1}, subscribes to the bounds of the x[j] and obj, then propagates. */
+   void post() override;
+   /**
+    * Bounds obj by LP(x), then shaves each free x[j] on that bound: O(n) for the bound,
+    * O(n^2) for the shaving. Allocates nothing.
+    */
    void propagate() override;
 };

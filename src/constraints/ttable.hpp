@@ -29,7 +29,10 @@ class CumulativeTT : public Constraint {
    std::vector<int> _demand;
    int _capa;
    bool _postMirror;
-   Profile* buildProfile();
+   // Working memory of propagate(), sized in post(): failNow() longjmps out of
+   // propagate(), so nothing there may allocate.
+   std::vector<Profile::Rectangle> _rects;   ///< mandatory parts, one slot per task (the first few in use)
+   Profile                         _profile; ///< the profile of the mandatory parts, rebuilt in place
 public:
   CumulativeTT(Factory::Veci &start,
                const std::vector<int> &dur,

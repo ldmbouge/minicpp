@@ -17,12 +17,8 @@ try:
     cp.post(x[0] != 5)
     cp.post(x[0] != 4)
 
-    def branch():
-        xi = selectMin(x, lambda v: v.size > 1, lambda v: v.size)
-        if xi is None:
-            return Branches()
-        c = xi.min
-        return Branches(lambda: cp.post(xi == c), lambda: cp.post(xi != c))
+    # firstFail: the unbound variable with the smallest domain (first on ties), x == min | x != min.
+    branch = firstFail(cp, x)
 
     search = DFSearch(cp, branch)
     search.onSolution(lambda: print("sol =", x))

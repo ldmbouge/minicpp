@@ -16,11 +16,9 @@
 // Check: a solution is checked row by row; "no solution" is checked by counting
 // the solutions independently (meet in the middle over the two halves of x).
 
-#include <algorithm>
 #include <fstream>
 #include <map>
 #include <iostream>
-#include <numeric>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -28,6 +26,7 @@
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
 #include "core/search.hpp"
+#include "core/range.hpp"
 
 struct Market {
    int m = 0, n = 0;
@@ -134,23 +133,18 @@ int main(int argc, char* argv[])
       return checkNone();
    }
 
-   // Static order: decreasing total weight, ties by index (objcp's forall orderedBy).
-   std::vector<int> tw(mk.n, 0), order(mk.n);
+   // tw[j]: total weight of column j, over all rows.
+   std::vector<int> tw(mk.n, 0);
    for (int i = 0; i < mk.m; i++)
-      for (int j = 0; j < mk.n; j++) tw[j] += mk.w[i][j];
-   std::iota(order.begin(), order.end(), 0);
-   std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return tw[a] > tw[b]; });
+      for (int j = 0; j < mk.n; j++)
+         tw[j] += mk.w[i][j];
 
    int nbErrors = 0;
-   DFSearch search(cp, [cp, x, order]() -> Branches {
-      for (int j : order)
-         if (!x[j]->isBound()) {
-            auto xj = x[j];
-            return [cp, xj] { cp->post(xj == 0); }
-                 | [cp, xj] { cp->post(xj == 1); };
-         }
-      return Branches({});
-   });
+   // forall j suchThat x[j] unbound orderedBy -tw[j]: label x[j] (x == 0, else x == 1).
+   DFSearch search(cp, forall(cp, range(0, mk.n - 1),
+                              [x](int j) { return !x[j]->isBound(); },
+                              [tw](int j) { return -tw[j]; },
+                              [cp, x](int j) { return label(cp, x[j]); }));
    search.onSolution([&] {
       std::cout << "Solution: " << x << std::endl;
       for (int i = 0; i < mk.m; i++) {

@@ -28,11 +28,18 @@ class MDDNode;
 class MDDEdge;
 class MDDNodeFactory;
 
-// Hashing MDD states by content (used to merge equal states while building a layer).
+/**
+ * Hashes MDD states by content (MDDState::hash), to merge equal states while building a layer.
+ */
 struct MDDStateHash {
+   /** @param s a state @return its content hash */
    std::size_t operator()(MDDState* s)  const noexcept { return s->hash();}
 };
+/**
+ * Compares MDD states by content (MDDState::operator==), with MDDStateHash.
+ */
 struct MDDStateEqual {
+   /** @param s1 a state @param s2 a state @return true when their contents are equal */
    bool operator()(const MDDState* s1,const MDDState* s2) const { return *s1 == *s2;}
 };
 
@@ -93,7 +100,7 @@ protected:
    int _lastTrimmedLayer;
    // Working memory of buildNextLayer, which can fail (failNow() longjmps): a local
    // map would leak, so the map is a member, emptied at each call.
-   std::unordered_map<MDDState*,MDDNode*,MDDStateHash,MDDStateEqual> _layerMap;
+   std::unordered_map<MDDState*,MDDNode*,MDDStateHash,MDDStateEqual> _layerMap; ///< state -> node of the layer being built
 };
 
 int bestValue(const MDD::Ptr m,var<int>::Ptr theVar);
