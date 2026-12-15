@@ -7,6 +7,10 @@
 // - Constraint-Based Scheduling (ISBN: 978-1-4615-1479-4)
 // - A New Characterization of Relevant Intervals for Energetic Reasoning (DOI: 10.1007/978-3-319-10428-7_22)
 
+/**
+ * @brief Cumulative resource: at any time, the tasks in progress use at most the capacity.
+ * @gccat{cumulative}
+ */
 class Cumulative : public Constraint {
 public:
     static constexpr int IntervalsPerActivityPair = 12;

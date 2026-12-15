@@ -31,6 +31,10 @@
  * lies on a path from 0 to a value of D(c). Each propagation rebuilds the layers as
  * bitsets in O(n * max(c) / 64) instead of maintaining the graph incrementally.
  * Weights must be non-negative; c is restricted to [0, sum(w)].
+ * @par Reference
+ * M. A. Trick. A Dynamic Programming Approach for Consistency and Propagation for
+ * Knapsack Constraints. Annals of Operations Research 118, pp. 73-84, 2003.
+ * @doi{10.1023/A:1021801522545}
  */
 class Knapsack : public Constraint {
    std::vector<var<int>::Ptr> _x;      ///< the items' 0/1 variables
@@ -71,6 +75,9 @@ public:
  *    LP(x | x_j = v) < min(obj). The probe is this bound alone, not a full propagation
  *    (an exact form of reduced-cost fixing).
  * Profits and weights must be non-negative. propagate() allocates nothing.
+ * @par Reference
+ * G. B. Dantzig. Discrete-Variable Extremum Problems. Operations Research 5(2),
+ * pp. 266-288, 1957. @doi{10.1287/opre.5.2.266}
  */
 class KnapsackLPBound : public Constraint {
    std::vector<var<int>::Ptr> _x;       ///< the items' 0/1 variables

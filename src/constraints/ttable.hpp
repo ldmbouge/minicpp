@@ -22,6 +22,10 @@
 #include "core/intvar.hpp"
 #include "core/acstr.hpp"
 
+/**
+ * @brief Cumulative resource, filtered by time-tabling.
+ * @gccat{cumulative}
+ */
 class CumulativeTT : public Constraint {
    Factory::Veci _start;
    std::vector<int> _duration;

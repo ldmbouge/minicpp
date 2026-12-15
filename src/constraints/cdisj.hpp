@@ -41,6 +41,10 @@
  *    cd->clause([&](CDisjunction::Clause& c) { c.post(Factory::equal(c[m],c[y],0)); });
  *    cp->post(cd);
  * Inside a clause, state constraints over c[v] (the clause's clone of v), never over v.
+ * @par Reference
+ * P. Van Hentenryck, H. Simonis, M. Dincbas. Constraint Satisfaction Using Constraint
+ * Logic Programming. Artificial Intelligence 58, pp. 113-159, 1992.
+ * @doi{10.1016/0004-3702(92)90006-J}
  */
 class CDisjunction : public Constraint {
 public:

@@ -23,6 +23,10 @@
 #include "core/acstr.hpp"
 #include "matching.hpp"
 
+/**
+ * @brief allDifferent as pairwise disequalities x_i != x_j (no global reasoning).
+ * @gccat{alldifferent}
+ */
 class AllDifferentBinary :public Constraint {
    Factory::Veci _x;
 public:
@@ -44,6 +48,10 @@ public:
   void post() override;
 };
 
+/**
+ * @brief allDifferent with domain consistency, based on a maximum matching.
+ * @gccat{alldifferent}
+ */
 class AllDifferentAC : public Constraint {
    Factory::Veci    _x;
    MaximumMatching _mm;

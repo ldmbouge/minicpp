@@ -61,6 +61,14 @@ public:
    std::vector<std::vector<int>> transition() const;
 };
 
+/**
+ * @brief The sequence of variables is a word accepted by a deterministic finite automaton.
+ * Implemented by decomposition: one transition table (q_k, x_k, q_k+1) per position,
+ * over state variables q.
+ * @par Reference
+ * G. Pesant. A Regular Language Membership Constraint for Finite Sequences of Variables.
+ * CP 2004, LNCS 3258, pp. 482-495. @doi{10.1007/978-3-540-30201-8_36}
+ */
 class Regular : public Constraint {
    Automaton::Ptr _A;
    Factory::Veci  _x;

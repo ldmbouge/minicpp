@@ -166,6 +166,10 @@ public:
    void propagate() override;
 };
 
+/**
+ * @brief b <=> (x xor y), on Boolean variables.
+ * @gccat{xor}
+ */
 class XOR : public Constraint { // b <=> x xor y
    var<bool>::Ptr _b, _x, _y;
 public:
@@ -260,6 +264,10 @@ public:
    void post() override;
 };
 
+/**
+ * @brief y == |x|.
+ * @gccat{abs_value}
+ */
 class Absolute : public Constraint { // y == |x|
    var<int>::Ptr _x,_y;
 public:

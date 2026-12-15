@@ -22,6 +22,10 @@
 #include "core/intvar.hpp"
 #include "core/acstr.hpp"
 
+/**
+ * @brief y is the maximum of the variables x.
+ * @gccat{maximum}
+ */
 class Maximum : public Constraint { // y == max(x0,...,xk)
    Factory::Veci _x;
    var<int>::Ptr _y;

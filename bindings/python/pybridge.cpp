@@ -486,25 +486,38 @@ search's SearchStatistics: the search stops once it returns True.)doc")
    m.def("sum",[weightedSum](const std::vector<var<int>::Ptr>& xs,const std::vector<int>& coefs) { return weightedSum(xs,coefs);},
          py::arg("xs"),py::arg("coefs"),"A fresh variable equal to the sum of xs[i] * coefs[i]; posted at once.");
    m.def("allDifferent",(Constraint::Ptr (*)(const Factory::Veci&))&Factory::allDifferent<Factory::Veci>,py::arg("xs"),
-         "The constraint: the variables of xs take pairwise different values (as pairwise x != y).");
+         "The constraint: the variables of xs take pairwise different values (as pairwise x != y)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Calldifferent.html");
    m.def("allDifferent", &Factory::allDifferent<std::vector<var<int>::Ptr>>,py::arg("xs"),
-         "The constraint: the variables of xs take pairwise different values (as pairwise x != y).");
+         "The constraint: the variables of xs take pairwise different values (as pairwise x != y)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Calldifferent.html");
    m.def("allDifferentAC",&Factory::allDifferentAC<std::vector<var<int>::Ptr>>,py::arg("xs"),
-         "allDifferent with domain consistency (matching based): prunes more than allDifferent, costs more.");
+         "allDifferent with domain consistency (matching based): prunes more than allDifferent, costs more."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Calldifferent.html");
 
    m.def("circuit",(Constraint::Ptr (*)(const Factory::Veci&))&Factory::circuit<Factory::Veci>,py::arg("succ"),
-         "The constraint: succ[i] is the node after i, and the successors form a single circuit through every node.");
+         "The constraint: succ[i] is the node after i, and the successors form a single circuit through every node."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Ccircuit.html");
    m.def("circuit",&Factory::circuit<std::vector<var<int>::Ptr>>,py::arg("succ"),
-         "The constraint: succ[i] is the node after i, and the successors form a single circuit through every node.");
+         "The constraint: succ[i] is the node after i, and the successors form a single circuit through every node."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Ccircuit.html");
    using Rows = std::vector<std::vector<int>>;
    m.def("table",&Factory::table<Factory::Veci,Rows>,py::arg("x"),py::arg("rows"),
-         "The constraint: the tuple x equals one of the rows (Compact-Table).");
+         "The constraint: the tuple x equals one of the rows (Compact-Table)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Cin_relation.html\nReference: Demeulenaere et al., Compact-Table: Efficiently Filtering Table Constraints with Reversible Sparse Bit-Sets, CP 2016.\n"
+         "https://doi.org/10.1007/978-3-319-44953-1_14");
    m.def("table",&Factory::table<std::vector<var<int>::Ptr>,Rows>,py::arg("x"),py::arg("rows"),
-         "The constraint: the tuple x equals one of the rows (Compact-Table).");
+         "The constraint: the tuple x equals one of the rows (Compact-Table)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Cin_relation.html\nReference: Demeulenaere et al., Compact-Table: Efficiently Filtering Table Constraints with Reversible Sparse Bit-Sets, CP 2016.\n"
+         "https://doi.org/10.1007/978-3-319-44953-1_14");
    m.def("negTable",&Factory::negTable<Factory::Veci,Rows>,py::arg("x"),py::arg("rows"),
-         "The constraint: the tuple x equals none of the rows.");
+         "The constraint: the tuple x equals none of the rows."
+         "\n\nReference: Verhaeghe, Lecoutre, Schaus, Extending Compact-Table to Negative and Short Tables, AAAI 2017.\n"
+         "https://doi.org/10.1609/aaai.v31i1.11127");
    m.def("negTable",&Factory::negTable<std::vector<var<int>::Ptr>,Rows>,py::arg("x"),py::arg("rows"),
-         "The constraint: the tuple x equals none of the rows.");
+         "The constraint: the tuple x equals none of the rows."
+         "\n\nReference: Verhaeghe, Lecoutre, Schaus, Extending Compact-Table to Negative and Short Tables, AAAI 2017.\n"
+         "https://doi.org/10.1609/aaai.v31i1.11127");
    m.def("automaton",[](CPSolver::Ptr cp,int f,int l,int fs,int ls,int start,std::set<int> finals,
                         const std::vector<std::array<int,3>>& tf) {
       if (f > l)   throw std::invalid_argument("automaton: firstSymbol > lastSymbol");
@@ -528,9 +541,13 @@ Symbols are firstSymbol..lastSymbol and states firstState..lastState; start is t
 initial state, finals the accepting ones, and each transition a (from, symbol, to)
 triple. Raises ValueError for a state or symbol out of range.)doc");
    m.def("regular",&Factory::regular<Factory::Veci>,py::arg("x"),py::arg("A"),
-         "The constraint: the sequence x is a word accepted by the automaton A.");
+         "The constraint: the sequence x is a word accepted by the automaton A."
+         "\n\nReference: G. Pesant, A Regular Language Membership Constraint for Finite Sequences of Variables, CP 2004.\n"
+         "https://doi.org/10.1007/978-3-540-30201-8_36");
    m.def("regular",&Factory::regular<std::vector<var<int>::Ptr>>,py::arg("x"),py::arg("A"),
-         "The constraint: the sequence x is a word accepted by the automaton A.");
+         "The constraint: the sequence x is a word accepted by the automaton A."
+         "\n\nReference: G. Pesant, A Regular Language Membership Constraint for Finite Sequences of Variables, CP 2004.\n"
+         "https://doi.org/10.1007/978-3-540-30201-8_36");
    // lexLeq(x, y): x is lexicographically <= y. Factory::lexLeq aborts on a size
    // mismatch, so the check is done here and raised as ValueError instead.
    auto lexLeq = [](const auto& x,const auto& y) {
@@ -543,9 +560,14 @@ triple. Raises ValueError for a state or symbol out of range.)doc");
 
 w holds non-negative weights, one per variable; a capacity is stated by the bounds
 of c, e.g. c = makeIntVar(cp, 0, capacity). Raises ValueError for a size mismatch or
-a negative weight.)doc");
+a negative weight.
+
+Reference: M. A. Trick, A Dynamic Programming Approach for Consistency and Propagation for Knapsack Constraints, Annals of OR 118, 2003.
+https://doi.org/10.1023/A:1021801522545)doc");
    m.def("knapsack",&Factory::knapsack<std::vector<var<int>::Ptr>>,py::arg("x"),py::arg("w"),py::arg("c"),
-         "The knapsack constraint sum(w[j] * x[j]) == c, the x[j] 0/1 (domain consistent).");
+         "The knapsack constraint sum(w[j] * x[j]) == c, the x[j] 0/1 (domain consistent)."
+         "\n\nReference: M. A. Trick, A Dynamic Programming Approach for Consistency and Propagation for Knapsack Constraints, Annals of OR 118, 2003.\n"
+         "https://doi.org/10.1023/A:1021801522545");
    m.def("knapsackLPBound",&Factory::knapsackLPBound<Factory::Veci>,
          py::arg("x"),py::arg("p"),py::arg("w"),py::arg("b"),py::arg("obj"),
          R"doc(The Dantzig (LP relaxation) bound of one knapsack row on a profit.
@@ -554,33 +576,49 @@ With obj == sum(p[j] * x[j]) (e.g. obj = sum(x, p)) and the row sum(w[j] * x[j])
 it bounds obj by the row's LP relaxation and fixes the x[j] that cannot reach
 obj.min. It is redundant: post it next to the row (e.g. knapsack(x, w, c)), one per
 row, to prune when maximizing obj. p and w are non-negative; raises ValueError
-otherwise or for a size mismatch.)doc");
+otherwise or for a size mismatch.
+
+Reference: G. B. Dantzig, Discrete-Variable Extremum Problems, Operations Research 5(2), 1957.
+https://doi.org/10.1287/opre.5.2.266)doc");
    m.def("knapsackLPBound",&Factory::knapsackLPBound<std::vector<var<int>::Ptr>>,
          py::arg("x"),py::arg("p"),py::arg("w"),py::arg("b"),py::arg("obj"),
-         "The Dantzig (LP relaxation) bound of the row sum(w[j] * x[j]) <= b on obj == sum(p[j] * x[j]).");
+         "The Dantzig (LP relaxation) bound of the row sum(w[j] * x[j]) <= b on obj == sum(p[j] * x[j])."
+         "\n\nReference: G. B. Dantzig, Discrete-Variable Extremum Problems, Operations Research 5(2), 1957.\n"
+         "https://doi.org/10.1287/opre.5.2.266");
    m.def("cdisj",&Factory::cdisj,py::arg("cp"),
-         "A new, empty constructive disjunction of cp (a CDisjunction): add clauses, then post it.");
+         "A new, empty constructive disjunction of cp (a CDisjunction): add clauses, then post it."
+         "\n\nReference: P. Van Hentenryck, H. Simonis, M. Dincbas, Constraint Satisfaction Using Constraint Logic Programming, Artificial Intelligence 58, 1992.\n"
+         "https://doi.org/10.1016/0004-3702(92)90006-J");
    m.def("lexLeq",[lexLeq](const Factory::Veci& x,const Factory::Veci& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"),
-         "The constraint: x is lexicographically <= y (same length, not empty).");
+         "The constraint: x is lexicographically <= y (same length, not empty)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Clex_lesseq.html");
    m.def("lexLeq",[lexLeq](const std::vector<var<int>::Ptr>& x,const std::vector<var<int>::Ptr>& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"),
-         "The constraint: x is lexicographically <= y (same length, not empty).");
+         "The constraint: x is lexicographically <= y (same length, not empty)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Clex_lesseq.html");
    m.def("lexLeq",[lexLeq](const std::vector<var<bool>::Ptr>& x,const std::vector<var<bool>::Ptr>& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"),
-         "The constraint: the Boolean sequence x is lexicographically <= y (same length, not empty).");
+         "The constraint: the Boolean sequence x is lexicographically <= y (same length, not empty)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Clex_lesseq.html");
    m.def("clause",&Factory::clause<std::vector<var<bool>::Ptr>>,py::arg("bs"),
-         "The constraint: at least one Boolean of bs is true.");
+         "The constraint: at least one Boolean of bs is true."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Cclause_or.html");
    m.def("element",py::overload_cast<const std::vector<int>&,var<int>::Ptr,var<int>::Ptr>(&Factory::element<std::vector<int>>),
-         py::arg("array"),py::arg("y"),py::arg("z"),"The constraint z == array[y], array a list of ints (domain consistent).");
+         py::arg("array"),py::arg("y"),py::arg("z"),"The constraint z == array[y], array a list of ints (domain consistent)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement.html");
    m.def("elementBC",&Factory::elementBC<std::vector<int>>,py::arg("array"),py::arg("y"),py::arg("z"),
-         "The constraint z == array[y], bounds consistent on z: cheaper than element when holes in z do not prune.");
+         "The constraint z == array[y], bounds consistent on z: cheaper than element when holes in z do not prune."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement.html");
    // element(array, y): a fresh variable equal to array[y] (domain consistent). It posts, hence guard.
    m.def("element",[](const std::vector<int>& array,var<int>::Ptr y) {
       if (array.size() == 0) throw std::invalid_argument("element(array,y): array must not be empty");
       return guard([&] { return Factory::element(array,y); });
-   },py::arg("array"),py::arg("y"),"A fresh variable equal to array[y], array a non-empty list of ints; posted at once.");
+   },py::arg("array"),py::arg("y"),"A fresh variable equal to array[y], array a non-empty list of ints; posted at once."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement.html");
    m.def("elementVar",static_cast<Constraint::Ptr (*)(const Factory::Veci&,var<int>::Ptr,var<int>::Ptr)>(&Factory::elementVar<Factory::Veci>),
-         py::arg("xs"),py::arg("y"),py::arg("z"),"The constraint z == xs[y], xs a list of variables (domain consistent).");
+         py::arg("xs"),py::arg("y"),py::arg("z"),"The constraint z == xs[y], xs a list of variables (domain consistent)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement.html");
    m.def("elementVar",static_cast<Constraint::Ptr (*)(const std::vector<var<int>::Ptr>&,var<int>::Ptr,var<int>::Ptr)>(&Factory::elementVar<std::vector<var<int>::Ptr>>),
-         py::arg("xs"),py::arg("y"),py::arg("z"),"The constraint z == xs[y], xs a list of variables (domain consistent).");
+         py::arg("xs"),py::arg("y"),py::arg("z"),"The constraint z == xs[y], xs a list of variables (domain consistent)."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement.html");
    m.def("element",[](const std::vector<std::vector<int>>& mat,var<int>::Ptr x,var<int>::Ptr y) {
                       Matrix<int,2> d({(int) mat.size(),(int) mat.front().size()});
                       for(auto i = 0u ; i < mat.size();i++)
@@ -588,7 +626,8 @@ otherwise or for a size mismatch.)doc");
                             d[i][j] = mat[i][j];
                       return guard([&] { return Factory::element(d,x,y);});  // posts; d is freed by the throw
                    },py::arg("matrix"),py::arg("x"),py::arg("y"),
-         "A fresh variable equal to matrix[x][y], matrix a list of equal-length rows of ints; posted at once.");
+         "A fresh variable equal to matrix[x][y], matrix a list of equal-length rows of ints; posted at once."
+         "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement_matrix.html");
    m.def("minimize",&Factory::minimize,py::arg("x"),"The objective: minimize x (for DFSearch.optimize).");
    m.def("maximize",&Factory::maximize,py::arg("x"),"The objective: maximize x (for DFSearch.optimize).");
 

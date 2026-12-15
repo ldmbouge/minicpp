@@ -28,6 +28,10 @@
 #include "util/bitset.hpp"
 #include "core/range.hpp"
 
+/**
+ * @brief x is lexicographically less than or equal to y.
+ * @gccat{lex_lesseq}
+ */
 class LexLeq : public Constraint {
    Factory::Veci _x;
    Factory::Veci _y;

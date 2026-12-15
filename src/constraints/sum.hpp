@@ -22,6 +22,10 @@
 #include "core/intvar.hpp"
 #include "core/acstr.hpp"
 
+/**
+ * @brief The sum of the variables equals s.
+ * @gccat{sum_ctr}
+ */
 class Sum : public Constraint { // s = Sum({x0,...,xk})
    Factory::Veci _x;
    trail<int>    _nUnBounds;
@@ -48,6 +52,10 @@ public:
    void propagate() override;
 };
 
+/**
+ * @brief The number of true Boolean variables equals the constant c.
+ * @gccat{sum_ctr}
+ */
 class SumBool : public Constraint {
    Factory::Vecb _x;
    int           _c;

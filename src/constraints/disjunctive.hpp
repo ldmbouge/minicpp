@@ -24,6 +24,10 @@ struct DisjunctiveOptions {
    bool ef    = true;   // edge finding
 };
 
+/**
+ * @brief Disjunctive resource: the tasks do not overlap in time.
+ * @gccat{disjunctive}
+ */
 class Disjunctive : public Constraint {
 public:
    using Options = DisjunctiveOptions;

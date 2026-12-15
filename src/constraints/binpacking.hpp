@@ -18,6 +18,12 @@
 #include "core/acstr.hpp"
 #include "gfl/FunQual.hpp"
 
+/**
+ * @brief Bin packing: load[b] is the total size of the items placed in bin b.
+ * @gccat{bin_packing}
+ * (The catalog entry uses one fixed capacity; here each bin has a load variable,
+ * whose bounds state its capacity.)
+ */
 class BinPackingLoad : public Constraint {
 public:
    BinPackingLoad(std::vector<var<int>::Ptr> const& load, std::vector<var<int>::Ptr> const& bin, std::vector<int> const& w);

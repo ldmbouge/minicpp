@@ -25,6 +25,10 @@
 #include "core/matrix.hpp"
 #include "core/domain.hpp"
 
+/**
+ * @brief z == d[x][y], d a 2D matrix of integer constants.
+ * @gccat{element_matrix}
+ */
 class Element2D : public Constraint {
    struct Triplet {
       int x,y,z;
@@ -47,6 +51,10 @@ public:
    void print(std::ostream& os) const override;
 };
 
+/**
+ * @brief z == t[y], t an array of integer constants; bounds consistent on z.
+ * @gccat{element}
+ */
 class Element1D : public Constraint {
    std::vector<int> _t;
    var<int>::Ptr _y;
@@ -56,6 +64,10 @@ public:
    void post() override;
 };
 
+/**
+ * @brief z == t[y], t an array of integer constants.
+ * @gccat{element}
+ */
 class Element1DBasic : public Constraint { // z == t[y]
    std::vector<int> _t;
    var<int>::Ptr _y;
@@ -76,6 +88,10 @@ public:
    void print(std::ostream& os) const override;
 };
 
+/**
+ * @brief z == t[y], t an array of integer constants; domain consistent.
+ * @gccat{element}
+ */
 class Element1DDC : public Constraint { // z =DC= t[y] (Domain consistent version)
    std::vector<int> _t;
    var<int>::Ptr    _y;
@@ -102,6 +118,10 @@ public:
    void print(std::ostream& os) const override;
 };
 
+/**
+ * @brief z == xs[y], xs an array of integer variables.
+ * @gccat{element}
+ */
 class Element1DVar : public Constraint {  // _z = _array[y]
    Factory::Veci  _array;
    var<int>::Ptr   _y,_z;

@@ -27,6 +27,14 @@
 #include "core/acstr.hpp"
 #include "util/bitset.hpp"
 
+/**
+ * @brief Positive table: the tuple of variables equals one of the rows (Compact-Table).
+ * @gccat{in_relation}
+ * @par Reference
+ * J. Demeulenaere, R. Hartert, C. Lecoutre, G. Perez, L. Perron, J.-C. Régin, P. Schaus.
+ * Compact-Table: Efficiently Filtering Table Constraints with Reversible Sparse Bit-Sets.
+ * CP 2016, LNCS 9892, pp. 207-223. @doi{10.1007/978-3-319-44953-1_14}
+ */
 class TableCT : public Constraint {
    class Entry {
       const int _index;
@@ -67,6 +75,12 @@ public:
    void propagate() override;
 };
 
+/**
+ * @brief Negative table: the tuple of variables equals none of the rows (Compact-Table for negative tables).
+ * @par Reference
+ * H. Verhaeghe, C. Lecoutre, P. Schaus. Extending Compact-Table to Negative and Short Tables.
+ * AAAI 2017, pp. 3951-3957. @doi{10.1609/aaai.v31i1.11127}
+ */
 class NegTableCT : public Constraint { // no row of table may equal (x0,...,xk)
    std::vector<var<int>::Ptr>                          _vars;
    std::vector<std::vector<int>>                       _table;     // forbidden tuples, duplicates removed

@@ -22,6 +22,10 @@
 #include "core/intvar.hpp"
 #include "core/acstr.hpp"
 
+/**
+ * @brief At least one of the Boolean variables is true.
+ * @gccat{clause_or}
+ */
 class Clause : public Constraint { // x0 OR x1 .... OR xn
    std::vector<var<bool>::Ptr> _x;
    trail<int> _wL,_wR;

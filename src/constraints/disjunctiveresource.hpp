@@ -17,6 +17,10 @@
 //
 // The resource also offers the slack measures of Objective-CP's
 // CPTaskDisjunctive, used to order resources during search.
+/**
+ * @brief Disjunctive resource: the tasks do not overlap in time.
+ * @gccat{disjunctive}
+ */
 class DisjunctiveResource : public Constraint {
    CPSolver::Ptr              _cp;
    std::vector<var<int>::Ptr> _start;

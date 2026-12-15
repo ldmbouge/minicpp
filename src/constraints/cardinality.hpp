@@ -35,6 +35,10 @@
 // variable that can take v to v.
 // minicpp has no per-value removal event, so the counts are recomputed on each call:
 // O(n) per call when no value has a lower bound (atMost), O(sum of domain sizes) otherwise.
+/**
+ * @brief Each value v is taken by between low_v and up_v variables (counting propagator).
+ * @gccat{global_cardinality_low_up}
+ */
 class Cardinality : public Constraint {
    Factory::Veci    _x;
    int              _lo,_uo;      // value range: [_lo,_uo]
@@ -56,6 +60,10 @@ public:
 // low[w] and up[w] units) and removes x == w whenever the edge (x,w) is not in the flow and its
 // ends belong to different strongly connected components of the residual graph.
 // The flow is not trailed: it is repaired at each propagation, as in AllDifferentAC.
+/**
+ * @brief Each value v is taken by between low_v and up_v variables (domain consistent, flow based).
+ * @gccat{global_cardinality_low_up}
+ */
 class CardinalityDC : public Constraint {
    static constexpr int NONE = -1;
    Factory::Veci    _x;

@@ -22,6 +22,10 @@
 #include "core/intvar.hpp"
 #include "core/acstr.hpp"
 
+/**
+ * @brief The successor variables form a single (Hamiltonian) circuit through every node.
+ * @gccat{circuit}
+ */
 class Circuit :public Constraint {
    Factory::Veci  _x;
    trail<int>* _dest;
