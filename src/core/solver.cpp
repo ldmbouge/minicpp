@@ -29,13 +29,30 @@ CPSolver::CPSolver()
     _varId  = 0;
     _propagations = 0;
     _nbProp = 0;
+    _ownsState = true;
+}
+
+CPSolver::CPSolver(CPSolver* parent)
+    : _sm(parent->_sm),
+      _store(parent->_store),
+      _stats(nullptr),
+      _nbLimits(_sm, 0)
+{
+    _varId  = 0;
+    _propagations = 0;
+    _nbProp = 0;
+    _inRestore = false;
+    _inBranching = false;
+    _ownsState = false;
 }
 
 CPSolver::~CPSolver()
 {
    _iVars.clear();
-   _store.dealloc();
-   _sm.dealloc();
+   if (_ownsState) {
+      _store.dealloc();
+      _sm.dealloc();
+   }
    std::cout << "CPSolver::~CPSolver(" << this << ")" << std::endl;
 }
 

@@ -1051,6 +1051,25 @@ template <class Container> std::function<Branches(void)> firstFailInterchangeabl
    };
 }
 
+/**
+ * Braced lists of variables, e.g. inputOrderIncreasing(cp,{x,y,m}) or firstFail(cp,{x,y}):
+ * a template cannot deduce its container from {...}, so these take an initializer_list
+ * (copied into the heuristic's closure).
+ */
+using VarList = std::initializer_list<var<int>::Ptr>;
+inline std::function<Branches(void)> firstFail(CPSolver::Ptr cp,VarList c) {
+   return firstFail(cp,std::vector<var<int>::Ptr>(c));
+}
+inline std::function<Branches(void)> inputOrderIncreasing(CPSolver::Ptr cp,VarList c) {
+   return inputOrderIncreasing(cp,std::vector<var<int>::Ptr>(c));
+}
+inline std::function<Branches(void)> inputOrderDecreasing(CPSolver::Ptr cp,VarList c) {
+   return inputOrderDecreasing(cp,std::vector<var<int>::Ptr>(c));
+}
+inline std::function<Branches(void)> firstFailInterchangeable(CPSolver::Ptr cp,VarList c) {
+   return firstFailInterchangeable(cp,std::vector<var<int>::Ptr>(c));
+}
+
 template <class Var> Branches indomain_split(CPSolver::Ptr cp, Var var) {
    using namespace Factory;
 

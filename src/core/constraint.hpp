@@ -36,6 +36,7 @@
 #include "constraints/product.hpp"
 #include "constraints/binpacking.hpp"
 #include "constraints/knapsack.hpp"
+#include "constraints/cdisj.hpp"
 
 /**
  * @brief Equality constraint: x == c

@@ -73,10 +73,17 @@ protected:
    const SearchStatistics*                _stats;     // live statistics of the running search
    std::vector<std::function<bool(void)>> _limits;    // isExceeded() of the scoped limits...
    trail<int>                             _nbLimits;  // ...entered on the current path: the first _nbLimits
+   bool                                   _ownsState; // false for a sub-solver: _sm and _store are its parent's
 public:
    template<typename T> friend class var;
    typedef handle_ptr<CPSolver> Ptr;
    CPSolver();
+   /**
+    * A sub-solver: it shares the trail and storage of `parent` (so its variables and
+    * constraints backtrack with the parent's search) but has its own propagation queue,
+    * so it can run a fixpoint, and fail, in isolation. Used by CDisjunction.
+    */
+   explicit CPSolver(CPSolver* parent);
    ~CPSolver();
    Trailer::Ptr getStateManager()       { return _sm;}
    Storage::Ptr getStore()              { return _store;}
@@ -99,6 +106,12 @@ public:
     void onFixpoint(std::function<void(void)>& cb) { _onFix.emplace_back(cb);}
     void notifyFixpoint();
     void fixpoint();
+    // Drop whatever is still scheduled (after a failure outside fixpoint()).
+    void clearQueue() {
+       while (!_queue.empty())
+          _queue.deQueue()->setScheduled(false);
+    }
+    void addPropagations(unsigned long long n) noexcept { _propagations += n;}
     void post(Constraint::Ptr c,bool enforceFixPoint=true);
     void post(ConstraintDesc::Ptr c,bool enforceFixPoint=true);
     void startRestore() { _inRestore = true; }

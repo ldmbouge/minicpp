@@ -33,6 +33,7 @@
 #include "constraints/table.hpp"
 #include "constraints/lex.hpp"
 #include "constraints/regular.hpp"
+#include "constraints/cdisj.hpp"
 
 namespace py = pybind11;
 
@@ -104,6 +105,52 @@ PYBIND11_MODULE(minicpp,m) {
       .def("setActive",&Constraint::setActive)
       .def("isActive",&Constraint::isActive)
       .def("__repr__",[](const Constraint& s) {
+                         std::ostringstream str;
+                         s.print(str);
+                         return str.str();
+                      });
+
+   // Constructive disjunction. Python usage:
+   //    cd = minicpp.cdisj(cp)
+   //    cd.clause(lambda c: c.post(c[m] == c[x]))     # c[v]: this clause's clone of v
+   //    cd.clause(lambda c: c.post(c[m] == c[y]))
+   //    cp.post(cd)
+   // A Clause is only valid inside the function given to clause().
+   py::class_<CDisjunction::Clause>(m,"CDisjClause")
+      .def("__getitem__",&CDisjunction::Clause::operator[],"The clause's clone of a variable")
+      .def("post",[](CDisjunction::Clause& c,Constraint::Ptr k) { guard([&] { c.post(k); });},py::arg("c").none(true))
+      .def("post",[](CDisjunction::Clause& c,ConstraintDesc::Ptr k) { guard([&] { c.post(k); });},py::arg("c").none(true))
+      .def_property_readonly("solver",&CDisjunction::Clause::getSolver);
+   py::class_<CDisjunction,Constraint,CDisjunction::Ptr>(m,"CDisjunction")
+      // clause(body): body(Clause) states the clause's constraints. The clause runs inside
+      // CDisjunction::clause's TRYFAIL, which no C++ exception may cross (with longjmp it
+      // would leave the failure handler pointing at a dead frame). So any exception from
+      // body becomes failNow() again, once out of the catch: the clause is dead from the
+      // start (a half-stated clause never takes part). A solver failure (RuntimeError
+      // "FAIL") ends there; any other Python error is then rethrown after clause().
+      .def("clause",[](CDisjunction& cd,std::function<void(CDisjunction::Clause&)> body) {
+         std::exception_ptr error;
+         cd.clause([&](CDisjunction::Clause& c) {
+            bool failed = false;
+            try {
+               body(c);
+            } catch (py::error_already_set& e) {
+               failed = true;
+               if (!(e.matches(PyExc_RuntimeError) && py::str(e.value()).cast<std::string>() == "FAIL"))
+                  error = std::current_exception();
+            } catch (...) {
+               failed = true;
+               error = std::current_exception();
+            }
+            if (failed)
+               failNow();
+         });
+         if (error)
+            std::rethrow_exception(error);
+      },py::arg("body"))
+      .def_property_readonly("nbClauses",&CDisjunction::nbClauses)
+      .def_property_readonly("nbAlive",&CDisjunction::nbAlive)
+      .def("__repr__",[](const CDisjunction& s) {
                          std::ostringstream str;
                          s.print(str);
                          return str.str();
@@ -370,6 +417,7 @@ PYBIND11_MODULE(minicpp,m) {
       if (x.size() == 0) throw std::invalid_argument("lexLeq(x,y): x and y must not be empty");
       return Factory::lexLeq(x,y);
    };
+   m.def("cdisj",&Factory::cdisj,py::arg("cp"),"A new, empty constructive disjunction: add clauses, then post it.");
    m.def("lexLeq",[lexLeq](const Factory::Veci& x,const Factory::Veci& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"));
    m.def("lexLeq",[lexLeq](const std::vector<var<int>::Ptr>& x,const std::vector<var<int>::Ptr>& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"));
    m.def("lexLeq",[lexLeq](const std::vector<var<bool>::Ptr>& x,const std::vector<var<bool>::Ptr>& y) { return lexLeq(x,y);},py::arg("x"),py::arg("y"));
