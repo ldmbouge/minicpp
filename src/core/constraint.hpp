@@ -1026,9 +1026,7 @@ namespace Factory
     * @see Element1DVar
     */
    template <class Vec> Constraint::Ptr elementVar(const Vec& xs,var<int>::Ptr y,var<int>::Ptr z) {
-       std::vector<var<int>::Ptr> flat(xs.size());
-       for(int i=0;i<xs.size();i++)
-           flat[i] = xs[i];
+       std::vector<var<int>::Ptr> flat(xs.begin(),xs.end());
        return new (y->getSolver()) Element1DVar(flat,y,z);
    }
    /**
