@@ -8,9 +8,15 @@ capacity = 80
 n = len(profit)
 
 cp = minicpp.makeSolver()
+
+# The variables.
 x = minicpp.intVarArray(cp, n, 0, 1)                     # x[j] == 1: item j is taken
-cp.post(minicpp.knapsack(x, weight, minicpp.makeIntVar(cp, 0, capacity)))
-total = minicpp.sum(x, profit)                           # a fresh variable: the profit
+load = minicpp.makeIntVar(cp, 0, capacity)               # the weight taken
+total = minicpp.makeIntVar(cp, 0, sum(profit))           # the profit
+
+# The model.
+cp.post(minicpp.knapsack(x, weight, load))
+cp.post(minicpp.sum([x[j] * profit[j] for j in range(n)], total))   # x[j] * profit[j]: a view
 cp.post(minicpp.knapsackLPBound(x, profit, weight, capacity, total))   # optional, prunes more
 
 # Branch on the unbound x[j] with the best profit/weight ratio, taking the item first.

@@ -4,10 +4,10 @@ import minicpp
 cp = minicpp.makeSolver()
 x = minicpp.makeIntVar(cp, 0, 9)
 y = minicpp.makeIntVar(cp, 0, 9)
-cp.post(minicpp.equal(y, x, 1))         # y == x + 1: a Constraint, posted
+cp.post(y == x + 1)                     # a Constraint (x + 1 is a view), posted
 print("after y == x + 1:", x, y)
 
-x <= 5                                  # prunes x at once (and propagates); returns None
+cp.post(x <= 5)                         # x <= 5 prunes x as it is evaluated; post gets None
 print("after x <= 5:    ", x, y)
 
 c = (x == 3)                            # a ConstraintDesc: nothing happens yet

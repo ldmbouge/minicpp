@@ -164,7 +164,7 @@ has no decision left: the node is a solution.)doc")
 Its domain is a finite set of integers. Comparisons build constraints:
 x == y, x != y, x <= y, x >= y (another variable) give a Constraint to post;
 x == c, x != c (a constant) give a ConstraintDesc to post; x <= c and x >= c prune
-at once. Arithmetic with a constant (x + c, x - c, x * c, -x) gives a view.)doc")
+at once and return None, which cp.post accepts (cp.post(x >= 1) reads like the rest). Arithmetic with a constant (x + c, x - c, x * c, -x) gives a view.)doc")
       .def_property_readonly("min",&var<int>::min,"The smallest value in the domain.")
       .def_property_readonly("max",&var<int>::max,"The largest value in the domain.")
       .def_property_readonly("size",&var<int>::size,"The number of values in the domain.")

@@ -5,8 +5,8 @@ import minicpp
 cp = minicpp.makeSolver()
 S, E, N, D, M, O, R, Y = letters = [minicpp.makeIntVar(cp, 0, 9) for _ in range(8)]
 cp.post(minicpp.allDifferent(letters))
-S >= 1
-M >= 1
+cp.post(S >= 1)
+cp.post(M >= 1)
 #       1000*S + 100*E + 10*N + D  +  1000*M + 100*O + 10*R + E
 #   == 10000*M + 1000*O + 100*N + 10*E + Y, as one weighted sum equal to 0:
 terms = [S, E, N, D, M, O, R, E, M, O, N, E, Y]

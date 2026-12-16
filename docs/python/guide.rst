@@ -27,7 +27,9 @@ Posting, pruning and failure
 Comparisons between variables (``x == y``, ``x <= y``) build constraints to post, like the
 constraint functions. Comparisons with a constant come in two kinds:
 
-- ``x <= c`` and ``x >= c`` prune ``x`` immediately and return ``None``;
+- ``x <= c`` and ``x >= c`` prune ``x`` as soon as they are evaluated and return ``None``.
+  Post them anyway (``cp.post(None)`` does nothing): ``cp.post(x >= 1)`` states that
+  the bound is a requirement of the model, like every other constraint;
 - ``x == c`` and ``x != c`` return a `ConstraintDesc`, which acts once posted.
 
 When propagation proves that there is no solution, the call that triggered it raises
