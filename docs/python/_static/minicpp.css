@@ -1,0 +1,23 @@
+/* Summary tables at the top of the API reference pages: names in one column, their
+   first sentence in the other, no zebra striping. */
+table.summary {
+    width: 100%;
+    border-collapse: collapse;
+}
+table.summary td {
+    vertical-align: top;
+    padding: 0.25em 0.75em 0.25em 0;
+    border: none;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.2);
+    background: transparent;
+}
+table.summary td p {
+    margin: 0;
+}
+table.summary tr {
+    background: transparent !important;
+}
+/* Separate the documented objects a little more. */
+dl.py:not(.property) {
+    margin-bottom: 1.5em;
+}

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # Generate, from the minicpp module itself (the signatures and docstrings pybind11 embeds):
-#   --pyi FILE   type stubs (minicpp.pyi), for editors and type checkers;
-#   --rst FILE   the API reference page of the Sphinx documentation (docs/python).
+#   --pyi FILE     type stubs (minicpp.pyi), for editors and type checkers;
+#   --api-dir DIR  the API reference pages of the Sphinx documentation (docs/python).
 # No third-party package is needed. Run with the module on PYTHONPATH:
 #   PYTHONPATH=build/bindings/python python3 bindings/python/gendoc.py --pyi minicpp.pyi
 import argparse
 import inspect
+import os
 import re
 import sys
 import textwrap
@@ -272,97 +273,166 @@ def rstCallable(directive, name, obj, isMember, indent):
     return out
 
 
-# Sections of the reference, by function name; anything not listed lands in "Other".
-SECTIONS = [
-    ('Solver and variables', ['makeSolver', 'makeIntVar', 'makeBoolVar', 'intVarArray', 'boolVarArray']),
-    ('Arithmetic and linear constraints', ['equal', 'notEqual', 'equalAbsDiff', 'sum', 'inside', 'outside']),
-    ('Global constraints', ['allDifferent', 'allDifferentAC', 'circuit', 'table', 'negTable', 'automaton',
-                            'regular', 'knapsack', 'knapsackLPBound', 'lexLeq', 'element', 'elementBC',
-                            'elementVar', 'cdisj']),
-    ('Logic and reification', ['clause', 'isClause', 'implies', 'isEqual', 'isLess', 'isLessOrEqual',
-                               'isLarger', 'isLargerOrEqual']),
-    ('Objectives', ['minimize', 'maximize']),
-    ('Branchings', ['firstFail', 'firstFailInterchangeable', 'inputOrderIncreasing', 'inputOrderDecreasing',
-                    'forall', 'label', 'land', 'indomain_min', 'indomain_max', 'indomainUpTo', 'DFFFail']),
-    ('Restarts, limits and LNS', ['limitFailures', 'limitTime', 'repeat', 'lns']),
-    ('Variable selection', ['selectFirst', 'selectFirstUnbound', 'selectFirstFail', 'selectMin',
-                            'maxBoundValue']),
+def summary(text):
+    """The first sentence of a docstring, for the summary tables."""
+    para = ' '.join(l.strip() for l in (text or '').strip().split('\n\n')[0].splitlines())
+    # A sentence ends at a period followed by a capital or by the end of the paragraph,
+    # which skips "e.g. x", "C_1 or ... (see" and "label: description".
+    m = re.match(r'(.+?\.)(?=\s+[A-Z]|$)', para)
+    first = m.group(1) if m else para
+    return rstProse(first)
+
+
+def firstProse(obj, name):
+    """The prose that describes a function or a class, for its summary line."""
+    if inspect.isclass(obj):
+        return obj.__doc__ or ''
+    ovs = overloads(name, obj.__doc__)
+    return next((ov.prose for ov in ovs if ov.prose), '')
+
+
+def summaryTable(rows):
+    """A two-column table: the linked name, then its first sentence."""
+    out = ['.. list-table::', '   :widths: 30 70', '   :class: summary', '']
+    for role, name, text in rows:
+        out += [f'   * - :py:{role}:`{name}`', f'     - {summary(text)}']
+    out.append('')
+    return out
+
+
+def rstClass(name, cls):
+    out = []
+    init = vars(cls).get('__init__')
+    if init is not None and isMethod(init):
+        ovs = overloads('__init__', init.__doc__)
+        sigs = [rstSig(name, ov, True).rsplit(' -> ', 1)[0] for ov in ovs]
+        pad = ' ' * len('.. py:class:: ')
+        out += [f'.. py:class:: {sigs[0]}'] + [pad + s for s in sigs[1:]]
+    else:
+        out.append(f'.. py:class:: {name}')
+    bases = ownBases(cls)
+    if bases:
+        out += ['', '   Base: ' + ', '.join(f':py:class:`{b}`' for b in bases)]
+    out.append('')
+    out += ['   ' + l if l else '' for l in rstProse(cls.__doc__ or '').splitlines()]
+    out.append('')
+    if init is not None and isMethod(init):
+        ovs = overloads('__init__', init.__doc__)
+        if any(ov.prose for ov in ovs):
+            out += ['   Constructors:', '']
+            out += rstBody(ovs, '   ')
+            out.append('')
+    for mname, kind, member in members(cls):
+        if mname.startswith('__'):
+            continue   # operators are described in the class's docstring
+        if kind == 'property':
+            ret = overloads('', '(' + (member.fget.__doc__ or '').split('(', 1)[-1])
+            out += [f'   .. py:property:: {mname}']
+            if ret:
+                out += [f'      :type: {rstType(ret[0].ret)}']
+            out += ['', '      ' + rstProse((member.__doc__ or '').strip()), '']
+        else:
+            out += rstCallable('py:method', mname, member, True, '   ')
+    return out
+
+
+# The pages of the reference: file name, title, one-line description, then its function
+# groups (subsection title, function names) and its classes. A function or class not
+# listed anywhere lands on the last page.
+PAGES = [
+    ('solver', 'Solver and variables', 'Create a solver, its variables and arrays of variables.',
+     [('Functions', ['makeSolver', 'makeIntVar', 'makeBoolVar', 'intVarArray', 'boolVarArray'])],
+     ['CPSolver', 'AVar', 'VarInt', 'VarBool', 'VecIntVar', 'VecBoolVar']),
+    ('arithmetic', 'Arithmetic and linear constraints',
+     'Equalities, sums and domain restrictions, and the constraint objects they return.',
+     [('Functions', ['equal', 'notEqual', 'equalAbsDiff', 'sum', 'inside', 'outside'])],
+     ['Constraint', 'ConstraintDesc']),
+    ('globals', 'Global constraints',
+     'AllDifferent, circuit, tables, automata, knapsack, element, lexicographic order and '
+     'constructive disjunction.',
+     [('Functions', ['allDifferent', 'allDifferentAC', 'circuit', 'table', 'negTable', 'automaton',
+                     'regular', 'knapsack', 'knapsackLPBound', 'lexLeq', 'element', 'elementBC',
+                     'elementVar', 'cdisj'])],
+     ['Automaton', 'CDisjunction', 'CDisjClause']),
+    ('logic', 'Logic and reification', 'Clauses, implications and reified comparisons.',
+     [('Functions', ['clause', 'isClause', 'implies', 'isEqual', 'isLess', 'isLessOrEqual',
+                     'isLarger', 'isLargerOrEqual'])],
+     []),
+    ('search', 'Search', 'Branchings, objectives, depth-first search, limits, restarts and LNS.',
+     [('Objectives', ['minimize', 'maximize']),
+      ('Branchings', ['firstFail', 'firstFailInterchangeable', 'inputOrderIncreasing',
+                      'inputOrderDecreasing', 'forall', 'label', 'land', 'indomain_min', 'indomain_max',
+                      'indomainUpTo', 'DFFFail']),
+      ('Variable selection', ['selectFirst', 'selectFirstUnbound', 'selectFirstFail', 'selectMin',
+                              'maxBoundValue']),
+      ('Restarts, limits and LNS', ['limitFailures', 'limitTime', 'repeat', 'lns'])],
+     ['DFSearch', 'SearchStatistics', 'Branches', 'Objective']),
+    ('internals', 'Internals', 'Classes users do not handle directly.',
+     [],
+     ['Storage', 'Alloci']),
 ]
-# Classes users meet first come first; internal ones last.
-CLASS_ORDER = ['CPSolver', 'VarInt', 'VarBool', 'VecIntVar', 'VecBoolVar', 'Constraint', 'ConstraintDesc',
-               'Objective', 'DFSearch', 'SearchStatistics', 'Branches', 'CDisjunction', 'CDisjClause',
-               'Automaton', 'AVar', 'Storage', 'Alloci']
 
 
-def genRst():
+def genApi():
+    """The reference pages, as {file name: text}: an index, then one page per topic."""
     classes, functions = moduleContents()
     fns = dict(functions)
-    out = ['.. Generated by bindings/python/gendoc.py from the minicpp module: do not edit.', '',
-           'API reference', '=============', '', '.. py:module:: minicpp', '', 'Functions', '---------', '']
-    placed = set()
-    for title, names in SECTIONS:
-        out += [title, '~' * len(title), '']
-        for n in names:
-            if n in fns:
-                out += rstCallable('py:function', n, fns[n], False, '')
-                placed.add(n)
-    rest = [n for n in fns if n not in placed]
-    if rest:
-        out += ['Other', '~~~~~', '']
-        for n in rest:
-            out += rstCallable('py:function', n, fns[n], False, '')
-    out += ['Classes', '-------', '']
     byName = dict(classes)
-    order = [n for n in CLASS_ORDER if n in byName] + [n for n in byName if n not in CLASS_ORDER]
-    for name in order:
-        cls = byName[name]
-        init = vars(cls).get('__init__')
-        if init is not None and isMethod(init):
-            ovs = overloads('__init__', init.__doc__)
-            sigs = [rstSig(name, ov, True).rsplit(' -> ', 1)[0] for ov in ovs]
-            pad = ' ' * len('.. py:class:: ')
-            out += [f'.. py:class:: {sigs[0]}'] + [pad + s for s in sigs[1:]]
+    placedF = {n for page in PAGES for _, names in page[3] for n in names}
+    placedC = {n for page in PAGES for n in page[4]}
+    pages = [list(p) for p in PAGES]
+    pages[-1][3] = pages[-1][3] + [('Other functions', [n for n in fns if n not in placedF])]
+    pages[-1][4] = pages[-1][4] + [n for n in byName if n not in placedC]
+    head = '.. Generated by bindings/python/gendoc.py from the minicpp module: do not edit.'
+    files = {}
+    index = [head, '', 'API reference', '=============', '',
+             'Everything is in the ``minicpp`` module (``import minicpp as cp``). The reference is',
+             'generated from the module itself: the same text shows in ``help()`` and in editors,',
+             'through the type stubs ``minicpp.pyi``.', '']
+    for fname, title, blurb, groups, clsNames in pages:
+        groups = [(g, [n for n in names if n in fns]) for g, names in groups]
+        groups = [(g, names) for g, names in groups if names]
+        clsNames = [n for n in clsNames if n in byName]
+        index += [f':doc:`{title} <{fname}>`', f'   {blurb}', '']
+        out = [head, '', title, '=' * len(title), '']
+        if fname == pages[0][0]:
+            out += ['.. py:module:: minicpp', '']
         else:
-            out.append(f'.. py:class:: {name}')
-        bases = ownBases(cls)
-        if bases:
-            out += ['', '   Base: ' + ', '.join(f':py:class:`{b}`' for b in bases)]
-        out.append('')
-        out += ['   ' + l if l else '' for l in rstProse(cls.__doc__ or '').splitlines()]
-        out.append('')
-        if init is not None and isMethod(init):
-            ovs = overloads('__init__', init.__doc__)
-            if any(ov.prose for ov in ovs):
-                out += ['   Constructors:', '']
-                out += rstBody(ovs, '   ')
-                out.append('')
-        for mname, kind, member in members(cls):
-            if mname.startswith('__'):
-                continue   # operators are described in the class's docstring
-            if kind == 'property':
-                ret = overloads('', '(' + (member.fget.__doc__ or '').split('(', 1)[-1])
-                out += [f'   .. py:property:: {mname}']
-                if ret:
-                    out += [f'      :type: {rstType(ret[0].ret)}']
-                out += ['', '      ' + rstProse((member.__doc__ or '').strip()), '']
-            else:
-                out += rstCallable('py:method', mname, member, True, '   ')
-    return '\n'.join(out) + '\n'
+            out += ['.. py:currentmodule:: minicpp', '']
+        out += [blurb, '']
+        rows = [('func', n, firstProse(fns[n], n)) for _, names in groups for n in names]
+        rows += [('class', n, byName[n].__doc__) for n in clsNames]
+        out += summaryTable(rows)
+        for g, names in groups:
+            out += [g, '-' * len(g), '']
+            for n in names:
+                out += rstCallable('py:function', n, fns[n], False, '')
+        if clsNames:
+            out += ['Classes', '-------', '']
+            for n in clsNames:
+                out += rstClass(n, byName[n])
+        files[fname + '.rst'] = '\n'.join(out) + '\n'
+    index += ['.. toctree::', '   :hidden:', '']
+    index += [f'   {p[0]}' for p in pages]
+    files['index.rst'] = '\n'.join(index) + '\n'
+    return files
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--pyi', help='write the type stubs there')
-    ap.add_argument('--rst', help='write the API reference there')
+    ap.add_argument('--api-dir', help='write the API reference pages (index.rst, ...) in that directory')
     a = ap.parse_args()
-    if not (a.pyi or a.rst):
-        ap.error('give --pyi and/or --rst')
+    if not (a.pyi or a.api_dir):
+        ap.error('give --pyi and/or --api-dir')
     if a.pyi:
         with open(a.pyi, 'w') as f:
             f.write(genPyi())
-    if a.rst:
-        with open(a.rst, 'w') as f:
-            f.write(genRst())
+    if a.api_dir:
+        os.makedirs(a.api_dir, exist_ok=True)
+        for fname, text in genApi().items():
+            with open(os.path.join(a.api_dir, fname), 'w') as f:
+                f.write(text)
     return 0
 
 

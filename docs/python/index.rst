@@ -17,7 +17,7 @@ Output::
    :maxdepth: 2
 
    guide
-   api
+   api/index
 
 Building
 --------

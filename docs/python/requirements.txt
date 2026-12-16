@@ -1,0 +1,6 @@
+# What the Python documentation site needs (cmake --build build --target python-docs).
+# Install it in the Python that runs sphinx-build. Only sphinx is required: without the
+# other two, conf.py falls back to the Alabaster theme and no copy buttons.
+sphinx>=7.1
+furo
+sphinx-copybutton

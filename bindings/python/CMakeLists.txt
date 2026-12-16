@@ -31,7 +31,7 @@ endif()
 
 # The Python documentation site (Sphinx): cmake --build build --target python-docs,
 # into build/docs/python/html. The sources are copied to the build tree, where the API
-# reference (api.rst) is generated from the compiled module.
+# reference (api/*.rst) is generated from the compiled module.
 find_program(SPHINX_BUILD sphinx-build)
 if(SPHINX_BUILD)
     set(PYTHON_DOCS_BUILD ${PROJECT_BINARY_DIR}/docs/python)
@@ -40,7 +40,7 @@ if(SPHINX_BUILD)
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${PYTHON_DOCS_SOURCE} ${PYTHON_DOCS_BUILD}/src
             COMMAND ${CMAKE_COMMAND} -E env PYTHONPATH=$<TARGET_FILE_DIR:minicpp>
                     ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gendoc.py
-                    --rst ${PYTHON_DOCS_BUILD}/src/api.rst
+                    --api-dir ${PYTHON_DOCS_BUILD}/src/api
             COMMAND ${SPHINX_BUILD} -q -W --keep-going -b html ${PYTHON_DOCS_BUILD}/src ${PYTHON_DOCS_BUILD}/html
             DEPENDS minicpp
             COMMENT "Building the Python documentation in ${PYTHON_DOCS_BUILD}/html"
