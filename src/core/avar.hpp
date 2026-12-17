@@ -34,7 +34,7 @@ public:
   /**
    * Ptr is a smart pointer to a solver managed block of memory.
    */
-    typedef handle_ptr<AVar> Ptr;
+    using Ptr = handle_ptr<AVar>;
 };
 
 /**

@@ -79,9 +79,12 @@ constraint functions. Comparisons with a constant come in two kinds:
 - ``x == c`` and ``x != c`` return a `ConstraintDesc`, which acts once posted.
 
 When propagation proves that there is no solution, the call that triggered it raises
-``RuntimeError("FAIL")``. At the root, while modeling, that means the model is infeasible.
-Inside a search the same failure is a failed node: the search backtracks and restores the
-domains, so branchings and callbacks can post constraints that fail.
+`Failure` (a ``RuntimeError`` whose message is ``FAIL``). At the root, while modeling, that
+means the model is infeasible. Inside a search the same failure is a failed node: the
+search backtracks and restores the domains, so branchings and callbacks can post
+constraints that fail. Any other exception raised in a branching or a callback (a
+``NameError``, say) is an error, not a failure: it stops the search, which restores the
+domains, and reaches the caller of ``solve`` or ``optimize``.
 
 .. literalinclude:: examples/failure.py
 
@@ -91,7 +94,7 @@ Output::
     after x <= 5:     x_0((6)[0..5]) x_1((6)[1..6])
     x == 3 is a ConstraintDesc ; x is still x_0((6)[0..5])
     after posting it: x_0(3) x_1(4)
-    posting y != 4 raised RuntimeError: FAIL
+    posting y != 4 raised Failure: FAIL
 
 A variable prints as its name, then its domain: ``x_0((6)[0..5])`` has 6 values, 0 to 5.
 

@@ -20,7 +20,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 int main(int argc,char* argv[])
 {

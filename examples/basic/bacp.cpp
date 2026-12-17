@@ -28,7 +28,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 int main(int argc, char* argv[])
 {
@@ -81,7 +81,7 @@ int main(int argc, char* argv[])
       auto key = [&](int p) { return ((long long)l[p]->min() << 16) - cnt[p]; };
       std::stable_sort(periods.begin(), periods.end(), [&](int a, int b) { return key(a) < key(b); });
       auto xi = x[best];
-      std::vector<std::function<void(void)>> alts;
+      std::vector<Action> alts;
       for (int p : periods)
          alts.push_back([cp, xi, p] { cp->post(xi == p); });
       return Branches(alts);

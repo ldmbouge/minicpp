@@ -109,9 +109,26 @@ endif()
 if(BUILD_DOCS)
     find_package(Doxygen REQUIRED OPTIONAL_COMPONENTS dot)
     configure_file(docs/Doxyfile.in Doxyfile @ONLY)
-    add_custom_target(docs
+    # Doxygen always regenerates everything, so run it only when one of its inputs
+    # changed: the target depends on a stamp file that is older than any input.
+    # The globs follow INPUT/FILE_PATTERNS in Doxyfile.in; CONFIGURE_DEPENDS notices
+    # added or removed files.
+    set(DOXYGEN_PATTERNS h hh hpp c cc cpp cxx cu cuh md)
+    set(DOXYGEN_GLOBS)
+    foreach(dir docs src examples)
+        foreach(ext ${DOXYGEN_PATTERNS})
+            list(APPEND DOXYGEN_GLOBS ${PROJECT_SOURCE_DIR}/${dir}/*.${ext})
+        endforeach()
+    endforeach()
+    file(GLOB_RECURSE DOXYGEN_INPUTS CONFIGURE_DEPENDS ${DOXYGEN_GLOBS})
+    set(DOXYGEN_STAMP ${PROJECT_BINARY_DIR}/docs/doxygen.stamp)
+    add_custom_command(OUTPUT ${DOXYGEN_STAMP}
             COMMAND Doxygen::doxygen ${PROJECT_BINARY_DIR}/Doxyfile
+            COMMAND ${CMAKE_COMMAND} -E touch ${DOXYGEN_STAMP}
+            DEPENDS ${PROJECT_BINARY_DIR}/Doxyfile ${PROJECT_SOURCE_DIR}/README.md ${DOXYGEN_INPUTS}
             WORKING_DIRECTORY ${PROJECT_BINARY_DIR}
+            COMMENT "Generating the C++ documentation (Doxygen)"
             VERBATIM
     )
+    add_custom_target(docs DEPENDS ${DOXYGEN_STAMP})
 endif()

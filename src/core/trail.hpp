@@ -42,7 +42,7 @@ public:
    ~Trailer();
    void enable()  override { _enabled = true;}
    void trail(Entry* e) { if (e) _trail.push(e);}
-   typedef handle_ptr<Trailer> Ptr;
+   using Ptr = handle_ptr<Trailer>;
    void resize();
    int magic() const { return _magic;}
    void incMagic() { _magic++;}
@@ -54,7 +54,7 @@ public:
    int depth() const noexcept { return _tops.size();}
    void saveState() override;
    void restoreState() override;
-   void withNewState(const std::function<void(void)>& body) override;
+   void withNewState(const Action& body) override;
 
    friend void* operator new(std::size_t sz,Trailer::Ptr& e) noexcept;
    friend void* operator new[](std::size_t sz,Trailer::Ptr& e) noexcept;
@@ -91,7 +91,7 @@ inline void* operator new(std::size_t sz,Trailer::Ptr& e) noexcept
 //   void clear();
 //   void saveState() override;
 //   void restoreState() override;
-//   void withNewState(const std::function<void(void)>& body) override;
+//   void withNewState(const Action& body) override;
 //   unsigned int trailSize();
 //   void comply(MemoryTrail* other, CommandList* list);
 //   void* at(unsigned int index);

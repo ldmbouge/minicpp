@@ -23,7 +23,7 @@
 #include <limits>
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "constraints/ttable.hpp"
 
 int test1() {

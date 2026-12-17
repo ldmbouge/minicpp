@@ -45,7 +45,7 @@ struct MDDStateEqual {
 
 class MDD  : public Constraint {
 public:
-   typedef handle_ptr<MDD> Ptr;
+   using Ptr = handle_ptr<MDD>;
    void saveGraph();
    virtual void debugGraph() {}
    void post() override;

@@ -48,8 +48,8 @@ class handle_ptr {
    T* _ptr;
 public:
    template <typename DT> friend class handle_ptr;
-   typedef T element_type;
-   typedef T* pointer;
+   using element_type = T;
+   using pointer = T*;
    handle_ptr() noexcept : _ptr(nullptr) {}
    handle_ptr(T* ptr) noexcept : _ptr(ptr) {}
    handle_ptr(const handle_ptr<T>& ptr) noexcept : _ptr(ptr._ptr)  {}
@@ -100,8 +100,8 @@ class strict_ptr {
    T* _ptr;
 public:
    template <typename DT> friend class strict_ptr;
-   typedef T element_type;
-   typedef T* pointer;
+   using element_type = T;
+   using pointer = T*;
    strict_ptr() noexcept : _ptr(nullptr) {}
    strict_ptr(T* ptr) noexcept : _ptr(ptr) {}
    strict_ptr(const strict_ptr<T>& ptr) noexcept : _ptr(ptr._ptr)  {}

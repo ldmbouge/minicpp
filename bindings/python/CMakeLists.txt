@@ -19,6 +19,11 @@ if(BUILD_TESTING)
     add_test(NAME testPythonDocs
              COMMAND ${CMAKE_COMMAND} -E env PYTHONPATH=$<TARGET_FILE_DIR:minicpp>
                      ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_docs.py)
+    # Failures versus errors raised by Python code during a search (see test_search_errors.py).
+    add_test(NAME testPythonSearchErrors
+             COMMAND ${CMAKE_COMMAND} -E env PYTHONPATH=$<TARGET_FILE_DIR:minicpp>
+                     ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_search_errors.py)
+    set_tests_properties(testPythonSearchErrors PROPERTIES TIMEOUT 60)
     # The examples of the Python guide (docs/python/examples): each checks its own result.
     file(GLOB PYTHON_GUIDE_EXAMPLES ${PYTHON_DOCS_SOURCE}/examples/*.py)
     foreach(example ${PYTHON_GUIDE_EXAMPLES})

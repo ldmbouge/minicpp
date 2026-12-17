@@ -82,7 +82,7 @@ public:
     /**
      * @brief Type definition for a pointer to a BitDomain.
      */
-    typedef handle_ptr<BitDomain>  Ptr;
+    using Ptr = handle_ptr<BitDomain>;
 
     /**
      * @brief Constructor for BitDomain.
@@ -282,7 +282,7 @@ public:
     /**
      * @brief Type definition for a pointer to a SparseSetDomain.
      */
-    typedef handle_ptr<SparseSetDomain>  Ptr;
+    using Ptr = handle_ptr<SparseSetDomain>;
 
     /**
      * @brief Constructor for SparseSetDomain.

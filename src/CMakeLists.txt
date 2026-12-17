@@ -6,12 +6,13 @@ add_library(copl
         core/domain.cpp
         core/fail.cpp
         core/intvar.cpp
-        core/search.cpp
         core/solver.cpp
         core/store.cpp
         core/tracer.cpp
         core/trail.cpp
         core/trailable.cpp
+
+        search/search.cpp
 
         constraints/alldifferent.cpp
         constraints/binpacking.cpp

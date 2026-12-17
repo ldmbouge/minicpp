@@ -29,7 +29,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 // #include "mdd/mddrelax.hpp"
 // #include "mdd/mddConstraints.hpp"
 

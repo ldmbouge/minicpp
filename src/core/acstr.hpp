@@ -44,7 +44,7 @@ public:
    /**
     * @brief Smart pointer type to an abstract Constraint 
     */
-   typedef handle_ptr<Constraint> Ptr;
+   using Ptr = handle_ptr<Constraint>;
    /**
     * Constructor. Allocates a constraint on the given solver
     * @param cp the solver that will own this new constraint
@@ -98,7 +98,7 @@ public:
 
 class ConstraintDesc {
 public:
-   typedef strict_ptr<ConstraintDesc> Ptr;
+   using Ptr = strict_ptr<ConstraintDesc>;
    virtual ~ConstraintDesc() {}
    ConstraintDesc() {}
    virtual Constraint* create() = 0;
@@ -112,7 +112,7 @@ public:
  */
 class Objective {
 public:
-   typedef handle_ptr<Objective> Ptr;
+   using Ptr = handle_ptr<Objective>;
    /**
     * API called to report that the objective function has been tightened (better incumbent).
     */

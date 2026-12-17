@@ -34,7 +34,7 @@ class DisjunctiveResource : public Constraint {
    mutable std::vector<int>   _byEst;   ///< tasks by increasing est (working memory of localSlack)
    mutable std::vector<int>   _byLct;   ///< tasks by increasing lct (working memory of localSlack)
 public:
-   typedef handle_ptr<DisjunctiveResource> Ptr;
+   using Ptr = handle_ptr<DisjunctiveResource>;
    DisjunctiveResource(CPSolver::Ptr cp)
       : Constraint(cp), _cp(cp), _posted(false) {}
 

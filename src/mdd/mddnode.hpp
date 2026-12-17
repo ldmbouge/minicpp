@@ -36,7 +36,7 @@ public:
       TrailEntry(U* ptr) : _at(ptr),_old(*ptr) {}
       void restore() noexcept { *_at = _old;}
    };
-   typedef handle_ptr<MDDEdge> Ptr;
+   using Ptr = handle_ptr<MDDEdge>;
    MDDEdge(MDDNode* parent, MDDNode* child, int value, unsigned short childPosition,unsigned int parentPosition)
       : value(value), parent(parent), child(child),
         childPosition(childPosition),

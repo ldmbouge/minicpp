@@ -38,7 +38,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 int main(int argc, char* argv[])
 {
@@ -128,7 +128,7 @@ int main(int argc, char* argv[])
       if (!avail.empty())
          values.insert(avail[std::uniform_int_distribution<int>(0, (int)avail.size() - 1)(gen)]);
       auto x = slab[o];
-      std::vector<std::function<void(void)>> alts;
+      std::vector<Action> alts;
       for (int s : values)
          if (x->contains(s))
             alts.push_back([cp, x, s] { cp->post(x == s); });

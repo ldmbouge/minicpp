@@ -19,7 +19,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 #define myassert(P) { if (!(P)) { printf("[%s]\n",#P);exit(2);}}
 

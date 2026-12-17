@@ -19,7 +19,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "constraints/regular.hpp"
 
 // objcp's make_transition_matrix: the automaton accepting the 0/1 strings

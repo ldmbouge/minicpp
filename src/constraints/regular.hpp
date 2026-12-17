@@ -47,7 +47,7 @@ class Automaton {
    std::set<int> _finals;   ///< all final states in the FSA
    std::vector<Transition> _t; ///< transition table for the FSA
 public:
-   typedef handle_ptr<Automaton> Ptr;
+   using Ptr = handle_ptr<Automaton>;
    Automaton(CPSolver::Ptr s,int f,int l,int fState,int lState,
              int start,std::set<int> finals,const std::vector<Transition>& tf)
       : _cp(s),_smb(f,l),_stt(fState,lState),

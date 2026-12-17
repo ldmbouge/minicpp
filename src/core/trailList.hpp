@@ -77,6 +77,6 @@ public:
     }
 };
 
-typedef trailList<Constraint::Ptr>::revNode TLCNode;
+using TLCNode = trailList<Constraint::Ptr>::revNode;
 
 #endif

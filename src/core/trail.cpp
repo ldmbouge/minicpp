@@ -114,10 +114,17 @@ void Trailer::restoreState()
 {
    pop();
 }
-void Trailer::withNewState(const std::function<void(void)>& body)
+void Trailer::withNewState(const Action& body)
 {
    long lvl = push();
-   body();
+   try {
+      body();
+   } catch(...) {
+      // An exception (an error raised in a search, say) leaves the state as it was
+      // when entering, as a normal exit does.
+      popToNode(lvl);
+      throw;
+   }
    popToNode(lvl);
 }
 
@@ -139,7 +146,7 @@ void Trailer::withNewState(const std::function<void(void)>& body)
 //{
 //   return;
 //}
-//void MemoryTrail::withNewState(const std::function<void(void)>& body)
+//void MemoryTrail::withNewState(const Action& body)
 //{
 //   return;
 //}

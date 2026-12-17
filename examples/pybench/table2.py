@@ -24,5 +24,5 @@ try:
     search.onSolution(lambda: print("sol =", x))
     stat = search.solve()
     print(stat)
-except RuntimeError:   # the solver's failure surfaces as RuntimeError("FAIL")
+except Failure:   # the solver's failure (minicpp.Failure, a RuntimeError)
     print("Something off infeasible from the start...")

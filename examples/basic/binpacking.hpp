@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "core/solver.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "core/constraint.hpp"
 #include "constraints/binpacking.hpp"
 #include "constraints/lexchainbit.hpp"

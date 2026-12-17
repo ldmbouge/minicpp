@@ -64,9 +64,9 @@ public:
    void removeAbove(int newMax) override;
    void updateBounds(int newMin,int newMax) override;
    
-   TLCNode* whenBind(std::function<void(void)>&& f) override;
-   TLCNode* whenBoundsChange(std::function<void(void)>&& f) override;
-   TLCNode* whenDomainChange(std::function<void(void)>&& f) override;
+   TLCNode* whenBind(Action&& f) override;
+   TLCNode* whenBoundsChange(Action&& f) override;
+   TLCNode* whenDomainChange(Action&& f) override;
    TLCNode* propagateOnBind(Constraint::Ptr c)  override         { return _onBindList.emplace_back(std::move(c));}
    TLCNode* propagateOnBoundChange(Constraint::Ptr c)  override  { return _onBoundsList.emplace_back(std::move(c));}
    TLCNode* propagateOnDomainChange(Constraint::Ptr c ) override { return _onDomList.emplace_back(std::move(c));}
@@ -99,9 +99,9 @@ public:
    void removeAbove(int newMax) override { _x->removeBelow(-newMax);}
    void updateBounds(int newMin,int newMax) override { _x->updateBounds(-newMax,-newMin);}
    
-   TLCNode* whenBind(std::function<void(void)>&& f) override { return _x->whenBind(std::move(f));}
-   TLCNode* whenBoundsChange(std::function<void(void)>&& f) override { return _x->whenBoundsChange(std::move(f));}
-   TLCNode* whenDomainChange(std::function<void(void)>&& f) override { return _x->whenDomainChange(std::move(f));}
+   TLCNode* whenBind(Action&& f) override { return _x->whenBind(std::move(f));}
+   TLCNode* whenBoundsChange(Action&& f) override { return _x->whenBoundsChange(std::move(f));}
+   TLCNode* whenDomainChange(Action&& f) override { return _x->whenDomainChange(std::move(f));}
    TLCNode* propagateOnBind(Constraint::Ptr c)          override { return _x->propagateOnBind(c);}
    TLCNode* propagateOnBoundChange(Constraint::Ptr c)   override { return _x->propagateOnBoundChange(c);}
    TLCNode* propagateOnDomainChange(Constraint::Ptr c ) override { return _x->propagateOnDomainChange(c);}
@@ -162,9 +162,9 @@ public:
    void removeBelow(int v) override { _x->removeBelow(ceilDiv(v,_a));}
    void removeAbove(int v) override { _x->removeAbove(floorDiv(v,_a));}
    void updateBounds(int min,int max) override { _x->updateBounds(ceilDiv(min,_a),floorDiv(max,_a));}   
-   TLCNode* whenBind(std::function<void(void)>&& f) override { return _x->whenBind(std::move(f));}
-   TLCNode* whenBoundsChange(std::function<void(void)>&& f) override { return _x->whenBoundsChange(std::move(f));}
-   TLCNode* whenDomainChange(std::function<void(void)>&& f) override { return _x->whenDomainChange(std::move(f));}
+   TLCNode* whenBind(Action&& f) override { return _x->whenBind(std::move(f));}
+   TLCNode* whenBoundsChange(Action&& f) override { return _x->whenBoundsChange(std::move(f));}
+   TLCNode* whenDomainChange(Action&& f) override { return _x->whenDomainChange(std::move(f));}
    TLCNode* propagateOnBind(Constraint::Ptr c)          override { return _x->propagateOnBind(c);}
    TLCNode* propagateOnBoundChange(Constraint::Ptr c)   override { return _x->propagateOnBoundChange(c);}
    TLCNode* propagateOnDomainChange(Constraint::Ptr c ) override { return _x->propagateOnDomainChange(c);}
@@ -209,9 +209,9 @@ public:
    void removeBelow(int v) override { _x->removeBelow(v - _o);}
    void removeAbove(int v) override { _x->removeAbove(v - _o);}
    void updateBounds(int min,int max) override { _x->updateBounds(min - _o,max - _o);}   
-   TLCNode* whenBind(std::function<void(void)>&& f) override { return _x->whenBind(std::move(f));}
-   TLCNode* whenBoundsChange(std::function<void(void)>&& f) override { return _x->whenBoundsChange(std::move(f));}
-   TLCNode* whenDomainChange(std::function<void(void)>&& f) override { return _x->whenDomainChange(std::move(f));}
+   TLCNode* whenBind(Action&& f) override { return _x->whenBind(std::move(f));}
+   TLCNode* whenBoundsChange(Action&& f) override { return _x->whenBoundsChange(std::move(f));}
+   TLCNode* whenDomainChange(Action&& f) override { return _x->whenDomainChange(std::move(f));}
    TLCNode* propagateOnBind(Constraint::Ptr c)          override { return _x->propagateOnBind(c);}
    TLCNode* propagateOnBoundChange(Constraint::Ptr c)   override { return _x->propagateOnBoundChange(c);}
    TLCNode* propagateOnDomainChange(Constraint::Ptr c ) override { return _x->propagateOnDomainChange(c);}
@@ -239,7 +239,7 @@ public:
 template <>
 class var<bool> :public IntVarImpl {
 public:
-   typedef handle_ptr<var<bool>> Ptr;
+   using Ptr = handle_ptr<var<bool>>;
    /**
     * Constructor.
     * It only takes the owning solver and creates a Boolean domain.

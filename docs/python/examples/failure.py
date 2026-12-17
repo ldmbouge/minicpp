@@ -17,5 +17,5 @@ print("after posting it:", x, y)
 
 try:
     cp.post(y != 4)                     # y is 4: no solution
-except RuntimeError as e:
-    print("posting y != 4 raised RuntimeError:", e)
+except minicpp.Failure as e:             # a RuntimeError: except RuntimeError works too
+    print("posting y != 4 raised Failure:", e)

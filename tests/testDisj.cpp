@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "core/fail.hpp"
 #include "scheduling/scheduling.hpp"
 

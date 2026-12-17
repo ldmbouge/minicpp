@@ -21,7 +21,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 // b true prunes x <= y
 int testTrue() {

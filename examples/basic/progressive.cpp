@@ -35,7 +35,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 int main(int argc, char* argv[])
 {
@@ -109,7 +109,7 @@ int main(int argc, char* argv[])
          for (int g = 0; g < nbGuests; g++) {
             auto x = boat[g][p];
             if (x->isBound()) continue;
-            std::vector<std::function<void(void)>> alts;
+            std::vector<Action> alts;
             for (int h = 0; h < nbHosts; h++)
                if (x->contains(h))
                   alts.push_back([cp, x, h] { cp->post(x == h); });

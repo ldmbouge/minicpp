@@ -22,7 +22,7 @@
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
 #include "constraints/table.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 using Table = std::vector<std::vector<int>>;
 

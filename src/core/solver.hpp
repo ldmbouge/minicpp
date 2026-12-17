@@ -23,13 +23,14 @@
 #include <stdlib.h>
 #include <setjmp.h>
 #include "handle.hpp"
+#include "action.hpp"
 #include "fail.hpp"
 #include "store.hpp"
 #include "avar.hpp"
 #include "acstr.hpp"
 #include "trailable.hpp"
 
-typedef std::reference_wrapper<std::function<void(void)>> Closure;
+using Closure = std::reference_wrapper<Action>;
 class Controller;
 class Tracer;
 class Checkpoint;
@@ -63,7 +64,7 @@ protected:
    Storage::Ptr               _store;
    std::list<AVar::Ptr>       _iVars;
    DEPQueue                   _queue;
-   std::list<std::function<void(void)>>  _onFix;
+   std::list<Action>          _onFix;
    long                  _afterClose;
    int                        _varId;
    unsigned long long  _propagations;
@@ -76,7 +77,7 @@ protected:
    bool                                   _ownsState; ///< false for a sub-solver: _sm and _store are its parent's
 public:
    template<typename T> friend class var;
-   typedef handle_ptr<CPSolver> Ptr;
+   using Ptr = handle_ptr<CPSolver>;
    CPSolver();
    /**
     * A sub-solver: it shares the trail and storage of `parent` (so its variables and
@@ -105,7 +106,7 @@ public:
             _queue.enQueue(c);
         }
     }
-    void onFixpoint(std::function<void(void)>& cb) { _onFix.emplace_back(cb);}
+    void onFixpoint(Action& cb) { _onFix.emplace_back(cb);}
     void notifyFixpoint();
     void fixpoint();
     /**

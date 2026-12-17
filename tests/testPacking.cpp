@@ -16,7 +16,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 using Sol = std::vector<int>;   // bin of each item, then the load of each bin
 
