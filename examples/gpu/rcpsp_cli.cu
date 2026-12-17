@@ -26,7 +26,7 @@ int main(int argc,char* argv[])
         ->check(CLI::IsMember({"FF", "SML"}));
     app.add_option("-a", propagationAlgorithm,
         "Cumulative propagation algorithm")
-        ->check(CLI::IsMember({"TT", "ER", "ER-GPU", "TT+ER-GPU"}));
+        ->check(CLI::IsMember({"TT", "ER", "ER-GPU", "ER-GPU2", "TT+ER-GPU"}));
 
     CLI11_PARSE(app, argc, argv);
 
@@ -74,6 +74,8 @@ int main(int argc,char* argv[])
             cp->post(cumulativeER(st, d, rr[i], rc[i], CDevice::CPU));
         } else if (propagationAlgorithm == "ER-GPU") {
             cp->post(cumulativeER(st, d, rr[i], rc[i], CDevice::GPU));
+        } else if (propagationAlgorithm == "ER-GPU2") {
+            cp->post(cumulativeER(st, d, rr[i], rc[i], CDevice::GPU2));
         } else if (propagationAlgorithm == "TT+ER-GPU") {
             cp->post(cumulativeTT(st, d, rr[i], rc[i], CDevice::CPU));
             cp->post(cumulativeER(st, d, rr[i], rc[i], CDevice::GPU));

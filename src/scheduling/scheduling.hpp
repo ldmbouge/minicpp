@@ -14,10 +14,15 @@
 #include "constraints/tasksequence.hpp"
 #if __CUDACC__
 #include "constraints/cumulative_gpu.cuh"
+#include "constraints/cumulative_gpu2.cuh"
+#elif ENABLE_METAL
+#include "constraints/cumulative_metal.hpp"
 #endif
 
 namespace Factory {
-   enum CDevice { CPU, GPU };
+   // GPU2 is GPU with a single CUDA kernel instead of two. The Metal version has a single kernel:
+   // both select it on macOS.
+   enum CDevice { CPU, GPU, GPU2 };
 
    inline Constraint::Ptr cumulativeER(Factory::Veci &s,
                                        std::vector<int> const &p,
@@ -26,9 +31,18 @@ namespace Factory {
       switch (dev) {
         case CPU:
            return new Cumulative(s,p,h,c);
+#ifdef __CUDACC__
+        case GPU2:
+           return new CumulativeGPU2(s,p,h,c);
+#endif
       case GPU:default:         
 #ifdef __CUDACC__
           return new CumulativeGPU(s,p,h,c);
+#elif ENABLE_METAL
+          if (CumulativeMetal::available())
+             return new CumulativeMetal(s,p,h,c);
+          std::cerr << "Warning: no Metal GPU. Falling back on energetic on CPU.\n";
+          return new Cumulative(s, p, h, c);
 #else
           std::cerr << "Warning: this code was not compiled for NVIDIA libs. Falling back on energetic on CPU.\n";
           return new Cumulative(s, p, h, c);

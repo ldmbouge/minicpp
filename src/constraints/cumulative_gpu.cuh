@@ -50,6 +50,7 @@ public:
     {
         assert(p.size() == x.size());
         assert(h.size() == x.size());
+        gfl::checkOrAbort(_n <= MaxActivities, "CumulativeGPU: more than MaxActivities (128) activities");
 
         _roRegion = _mPool.record([this]() {
             _p = _mPool.make<ProcessingTimes>(_mPool, _n);

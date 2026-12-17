@@ -17,7 +17,7 @@ option(BUILD_DOCS "Build the documentation (needs Doxygen)" ON)
 option(BUILD_EXAMPLES "Build the examples" ON)
 option(BUILD_PYTHON_BINDINGS "Build the Python bindings" ON)
 option(BUILD_TESTING "Build the unit tests" ON)
-option(ENABLE_GPU "Enable GPU support (CUDA)" OFF)
+option(ENABLE_GPU "Enable GPU support (Metal on macOS, CUDA elsewhere)" ${APPLE})
 option(USE_CXX_EXCEPTIONS "Signal failures with C++ exceptions" OFF)
 message(STATUS "BUILD_DOCS: ${BUILD_DOCS}")
 message(STATUS "BUILD_EXAMPLES: ${BUILD_EXAMPLES}")
@@ -36,8 +36,24 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     string(APPEND CMAKE_CXX_FLAGS " -Wno-vla-cxx-extension")   # VLAs are a GCC/Clang extension
 endif()
 
+# GPU backend: Metal on macOS, CUDA elsewhere
+set(GPU_BACKEND "none")
+if(ENABLE_GPU AND APPLE)
+    set(GPU_BACKEND "Metal")
+elseif(ENABLE_GPU)
+    set(GPU_BACKEND "CUDA")
+endif()
+message(STATUS "GPU_BACKEND: ${GPU_BACKEND}")
+
+# Metal
+if(GPU_BACKEND STREQUAL "Metal")
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+endif()
+
 # CUDA
-if(ENABLE_GPU)
+if(GPU_BACKEND STREQUAL "CUDA")
     if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
         set(CMAKE_CUDA_ARCHITECTURES native)
     endif()

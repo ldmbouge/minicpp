@@ -9,8 +9,13 @@ file(GLOB EXAMPLE_SRC CONFIGURE_DEPENDS
 # Depends on a cont.hpp that no longer exists
 list(FILTER EXAMPLE_SRC EXCLUDE REGEX "/basic/mainCont\\.cpp$")
 
-if(ENABLE_GPU)
+if(NOT GPU_BACKEND STREQUAL "none")
     file(GLOB GPU_EXAMPLE_SRC CONFIGURE_DEPENDS gpu/*.cu)
+    if(GPU_BACKEND STREQUAL "Metal")
+        # The bin packing constraint has no Metal version. The other models are plain C++.
+        list(FILTER GPU_EXAMPLE_SRC EXCLUDE REGEX "/binpacking_gpu\\.cu$")
+        set_source_files_properties(${GPU_EXAMPLE_SRC} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xc++")
+    endif()
     list(APPEND EXAMPLE_SRC ${GPU_EXAMPLE_SRC})
 endif()
 
