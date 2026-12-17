@@ -21,6 +21,52 @@ variables, a Python list works as well as the `VecIntVar` from `intVarArray`: th
 ``[q[i] + i for i in range(n)]`` is a list of views, variables standing for ``q[i] + i``
 without any constraint.
 
+Variables and arrays of variables
+---------------------------------
+
+There are three ways to create variables, depending on how many there are and whether
+they share a domain:
+
+- ``makeIntVar(cp, lo, hi)`` creates one integer variable with domain ``lo..hi``, and
+  ``makeBoolVar(cp)`` one Boolean variable.
+- ``intVarArray(cp, n, lo, hi)`` creates ``n`` variables with the same domain ``lo..hi``,
+  as a `VecIntVar`; ``intVarArray(cp, n, k)`` is short for domain ``0..k-1``.
+  ``boolVarArray(cp, n, True)`` does the same for Booleans, as a `VecBoolVar`. Use them
+  whenever the variables share a domain.
+- A Python list, built by a comprehension, when the domains differ:
+  ``[makeIntVar(cp, 0, k) for k in range(n)]``. A list also gathers views and
+  expressions, such as ``[q[i] + i for i in range(n)]`` in the queens.
+
+Every function that takes variables accepts a `VecIntVar` or a list alike. A `VecIntVar`
+supports ``len``, iteration, unpacking (``a, b, c = xs``), ``xs[i]`` and ``xs[i] = x``,
+with negative indexes counting from the end; an index out of range raises
+``IndexError``. It also supports ``xs[y]`` with a variable ``y``: a fresh variable equal
+to the ``y``-th entry (an element constraint, posted at once). With a list, declare that
+variable ``z`` yourself and post ``elementVar(xs, y, z)``.
+
+Both convert into each other in one call, sharing the same variables: ``list(xs)`` gives
+a Python list (for slicing, say), and ``intVarArray(cp, ys)`` gives a `VecIntVar` holding
+the variables of the list ``ys`` (``boolVarArray(cp, bs)`` for Booleans).
+
+`VecIntVar` exists for the element constraint: a Python list cannot be indexed with a
+variable, a `VecIntVar` can, so ``xs[y]`` reads as it does on paper. It also lives in
+the solver's own memory (an array created during search is reclaimed when the search
+backtracks), and functions receive it as it is, whereas a list is copied into a C++
+array at every call that takes it.
+
+.. literalinclude:: examples/variables.py
+
+Output::
+
+    d:  [x_2(3), x_3((2)[1..2]), x_4((2)[1..2])]
+    ys: [x_11(0), x_12(1), x_13(2)]
+    d[x]: x_14((3)[1..3])
+    zs[-1] is ys[2]: True ; list(d)[1:]: [x_3((2)[1..2]), x_4((2)[1..2])]
+    d[3] raised IndexError: index 3 out of range for an array of 3
+
+The domains of ``ys`` show propagation at work: ``ys[0]`` can only be 0, so
+`allDifferent` removes 0 from ``ys[1]``, which leaves 1, and so on.
+
 Posting, pruning and failure
 ----------------------------
 

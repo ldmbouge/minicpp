@@ -63,6 +63,17 @@ template <class F> static auto guard(F&& body) -> decltype(body())
       return rv;
    }
 }
+
+// The position of the Python index i in an array of n entries. Negative indexes count
+// from the end, as for lists; an index out of range raises IndexError.
+static size_t position(py::ssize_t i,size_t n)
+{
+   py::ssize_t const size = (py::ssize_t)n;
+   py::ssize_t const k = i < 0 ? i + size : i;
+   if (k < 0 || k >= size)
+      throw py::index_error("index " + std::to_string(i) + " out of range for an array of " + std::to_string(n));
+   return (size_t)k;
+}
 PYBIND11_DECLARE_HOLDER_TYPE(T, strict_ptr<T>,true);
 PYBIND11_MAKE_OPAQUE(Factory::Veci);
 //PYBIND11_MAKE_OPAQUE(std::vector<var<int>::Ptr>);
@@ -317,14 +328,17 @@ before posting the disjunction.)doc")
    py::class_<stl::StackAdapter<var<int>::Ptr,Storage::Ptr>>(m,"Alloci","Internal: the allocator of VecIntVar.");
    py::class_<EVec<var<int>::Ptr,stl::StackAdapter<var<int>::Ptr,Storage::Ptr>>>(m,"VecIntVar",R"doc(An array of integer variables (from intVarArray).
 
-It supports len, iteration, xs[i] and xs[i] = v. Indexing with a variable, xs[y],
-gives a fresh variable equal to the y-th entry (an element constraint, posted at once).)doc")
-      .def("__getitem__",[](const Factory::Veci& s,size_t i) { return s[i];},py::arg("i"))
+It supports len, iteration, xs[i] and xs[i] = v, with negative indexes counting from the
+end; an index out of range raises IndexError. Indexing with a variable, xs[y], gives a
+fresh variable equal to the y-th entry (an element constraint, posted at once).
+list(xs) gives a Python list of the same variables, and intVarArray(cp, list) a
+VecIntVar again.)doc")
+      .def("__getitem__",[](const Factory::Veci& s,py::ssize_t i) { return s[position(i,s.size())];},py::arg("i"))
       // xs[y] with a variable index: a fresh variable equal to xs[y] (Factory::elementVar).
       .def("__getitem__",[](const Factory::Veci& s,var<int>::Ptr y) {
          return guard([&] { return Factory::elementVar(s,y); });
       },py::arg("y"))
-      .def("__setitem__",[](Factory::Veci& s,size_t i,var<int>::Ptr e) { s[i] = e;},py::arg("i"),py::arg("x"))
+      .def("__setitem__",[](Factory::Veci& s,py::ssize_t i,var<int>::Ptr e) { s[position(i,s.size())] = e;},py::arg("i"),py::arg("x"))
       .def("__len__",[](const Factory::Veci& s) { return s.size();})
       .def("__iter__",[](const Factory::Veci& s) { return py::make_iterator(s.begin(),s.end(),pybind11::return_value_policy::reference_internal);},py::keep_alive<0,1>())
       .def("__repr__",[](const Factory::Veci& s) {
@@ -333,9 +347,11 @@ gives a fresh variable equal to the y-th entry (an element constraint, posted at
                          return str.str();
                       });
    py::class_<EVec<var<bool>::Ptr,stl::StackAdapter<var<bool>::Ptr,Storage::Ptr>>>(m,"VecBoolVar",
-      "An array of Boolean variables (from boolVarArray). It supports len, iteration, bs[i] and bs[i] = b.")
-      .def("__getitem__",[](const Factory::Vecb& s,size_t i) { return s[i];},py::arg("i"))
-      .def("__setitem__",[](Factory::Vecb& s,size_t i,var<bool>::Ptr e) { s[i] = e;},py::arg("i"),py::arg("b"))
+      "An array of Boolean variables (from boolVarArray). It supports len, iteration, bs[i] and bs[i] = b, "
+      "with negative indexes counting from the end; an index out of range raises IndexError. "
+      "list(bs) gives a Python list of the same variables, and boolVarArray(cp, list) a VecBoolVar again.")
+      .def("__getitem__",[](const Factory::Vecb& s,py::ssize_t i) { return s[position(i,s.size())];},py::arg("i"))
+      .def("__setitem__",[](Factory::Vecb& s,py::ssize_t i,var<bool>::Ptr e) { s[position(i,s.size())] = e;},py::arg("i"),py::arg("b"))
       .def("__len__",[](const Factory::Vecb& s) { return s.size();})
       .def("__iter__",[](const Factory::Vecb& s) { return py::make_iterator(s.begin(),s.end(), pybind11::return_value_policy::reference_internal);},py::keep_alive<0,1>())
       .def("__repr__",[](const Factory::Vecb& s) {
@@ -399,8 +415,22 @@ search's SearchStatistics: the search stops once it returns True.)doc")
          "A VecIntVar of n fresh variables, each with domain 0..size-1.");
    m.def("intVarArray",(Factory::Veci (*)(CPSolver::Ptr,int))(&Factory::intVarArray),py::arg("cp"),py::arg("n"),
          "A VecIntVar of n empty slots, to fill with xs[i] = variable.");
+   m.def("intVarArray",[](CPSolver::Ptr cp,const std::vector<var<int>::Ptr>& xs) {
+            auto v = Factory::intVarArray(cp,(int)xs.size());
+            for (size_t i = 0; i < xs.size(); i++)
+               v[i] = xs[i];
+            return v;
+         },py::arg("cp"),py::arg("xs"),
+         "A VecIntVar holding the variables of the list xs, in order (no new variable).");
    m.def("boolVarArray",(Factory::Vecb (*)(CPSolver::Ptr,int,bool))(&Factory::boolVarArray),py::arg("cp"),py::arg("n"),py::arg("createVar"),
          "A VecBoolVar of n fresh Boolean variables (createVar True) or of n empty slots (False).");
+   m.def("boolVarArray",[](CPSolver::Ptr cp,const std::vector<var<bool>::Ptr>& bs) {
+            auto v = Factory::boolVarArray(cp,(int)bs.size(),false);
+            for (size_t i = 0; i < bs.size(); i++)
+               v[i] = bs[i];
+            return v;
+         },py::arg("cp"),py::arg("bs"),
+         "A VecBoolVar holding the Boolean variables of the list bs, in order (no new variable).");
 
    m.def("equal",py::overload_cast<var<int>::Ptr,var<int>::Ptr,int>(&Factory::equal),py::arg("x"),py::arg("y"),py::arg("c"),
          "The constraint x == y + c (bounds consistent).");

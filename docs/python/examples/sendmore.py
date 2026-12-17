@@ -3,7 +3,8 @@ import sys
 import minicpp
 
 cp = minicpp.makeSolver()
-S, E, N, D, M, O, R, Y = letters = [minicpp.makeIntVar(cp, 0, 9) for _ in range(8)]
+letters = minicpp.intVarArray(cp, 8, 0, 9)
+S, E, N, D, M, O, R, Y = letters
 cp.post(minicpp.allDifferent(letters))
 cp.post(S >= 1)
 cp.post(M >= 1)
