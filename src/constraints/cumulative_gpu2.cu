@@ -90,31 +90,25 @@ GFL_GLOBAL void energeticReasoningKernel(gfl::MirrorPtr<CumulativeGPU2::Integers
         i32 const ectj = estj + initial_s[j].p;
         i32 const lctj = initial_s[j].max + initial_s[j].p;
 
-        // The candidates to consider (bit q for candidate q): when i or j is fixed, some of them
-        // are copies of others.
-        u32 mask = 0xfff;
-        if (esti == lsti)
-            mask &= ~0x0ecu;
-        if (ectj == lctj)
-            mask &= ~0xe0au;
-        if ((mask >> q & 1) == 0)
+        // The candidate intervals are built from the starts of i and the ends of j. Candidate q is
+        // in case kind, and takes value a of its first set and value b of its second. A fixed activity
+        // has one start (or end) instead of two, and its pairs give fewer intervals.
+        // Selections rather than arrays, which CUDA would put in local memory.
+        auto start = [=](i32 k) { return k == 0 ? esti : lsti; };
+        i32 const nbStarts = esti == lsti ? 1 : 2;
+        auto end = [=](i32 k) { return k == 0 ? ectj : lctj; };
+        i32 const nbEnds = ectj == lctj ? 1 : 2;
+        i32 const kind = q / 4; // case 1, 2 or 3 as 0, 1 or 2
+        i32 const a = q / 2 % 2;
+        i32 const b = q % 2;
+        i32 const nbA = kind == 2 ? nbEnds : nbStarts;
+        i32 const nbB = kind == 1 ? nbStarts : nbEnds;
+        if (a >= nbA or b >= nbB)
             continue;
-
-        // Selected with conditions rather than a switch: measurably faster.
-        i32 const endi = (q & 1) ? lsti : esti;
-        i32 const endj = (q & 1) ? lctj : ectj;
-        i32 t1;
-        i32 t2;
-        if (q < 8) {
-            // Cases 1 (q < 4) and 2
-            t1 = (q & 2) ? lsti : esti;
-            t2 = q < 4 ? endj : estj + lctj - endi;
-        }
-        else {
-            // Case 3
-            t1 = esti + lcti - ((q & 2) ? lctj : ectj);
-            t2 = endj;
-        }
+        // Case 1: (start(a), end(b)). Case 2: (start(a), estj + lctj - start(b)).
+        // Case 3: (esti + lcti - end(a), end(b)).
+        i32 const t1 = kind == 2 ? esti + lcti - end(a) : start(a);
+        i32 const t2 = kind == 1 ? estj + lctj - start(b) : end(b);
         if (t1 >= t2)
             continue;
         if (*static_cast<bool volatile*>(&*fail)) // overused, as found by another thread

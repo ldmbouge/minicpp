@@ -31,6 +31,15 @@ static int2 pairOf(int idx, int n, int nbChanged)
     return int2(nbChanged + rest / nbChanged, rest % nbChanged);
 }
 
+// Appends [t1, t2) to intervals if it is not empty.
+static void add(thread int2* intervals, thread int& nbIntervals, int2 interval)
+{
+    if (interval.x < interval.y) {
+        intervals[nbIntervals] = interval;
+        nbIntervals += 1;
+    }
+}
+
 // One thread per pair: computes its relevant intervals, and checks each of them.
 // Merges calcRiKernel and updateSiKernel of cumulative_gpu.cu: there is no vector of intervals
 // to fill, hence no barrier between two kernels.
@@ -58,38 +67,32 @@ kernel void energeticReasoning(constant Params& params      [[buffer(0)]],
     int const ectj = estj + aj.p;
     int const lctj = aj.lst + aj.p;
 
-    int2 const candidates[12] = {
-        // Case 1
-        int2(esti, ectj),
-        int2(esti, lctj),
-        int2(lsti, ectj),
-        int2(lsti, lctj),
-        // Case 2
-        int2(esti, estj + lctj - esti),
-        int2(esti, estj + lctj - lsti),
-        int2(lsti, estj + lctj - esti),
-        int2(lsti, estj + lctj - lsti),
-        // Case 3
-        int2(esti + lcti - ectj, ectj),
-        int2(esti + lcti - ectj, lctj),
-        int2(esti + lcti - lctj, ectj),
-        int2(esti + lcti - lctj, lctj)
-    };
-    // The candidates to consider (bit k for candidates[k]): when i or j is fixed, some of them
-    // are copies of others.
-    uint mask = 0xfff;
-    if (esti == lsti)
-        mask &= ~0x0ecu;
-    if (ectj == lctj)
-        mask &= ~0xe0au;
+    // The candidate intervals are built from the starts of i and the ends of j. A fixed activity
+    // has one start (or end) instead of two, and its pairs give fewer intervals.
+    int const starts[2] = {esti, lsti};
+    int const nbStarts = esti == lsti ? 1 : 2;
+    int const ends[2] = {ectj, lctj};
+    int const nbEnds = ectj == lctj ? 1 : 2;
 
     // Valid intervals first, so that the threads of a SIMD group work in step.
     int2 intervals[12];
     int nbIntervals = 0;
-    for (int k = 0; k < 12; k += 1) {
-        if ((mask >> k & 1) != 0 and candidates[k].x < candidates[k].y) {
-            intervals[nbIntervals] = candidates[k];
-            nbIntervals += 1;
+    // Case 1
+    for (int a = 0; a < nbStarts; a += 1) {
+        for (int b = 0; b < nbEnds; b += 1) {
+            add(intervals, nbIntervals, int2(starts[a], ends[b]));
+        }
+    }
+    // Case 2
+    for (int a = 0; a < nbStarts; a += 1) {
+        for (int b = 0; b < nbStarts; b += 1) {
+            add(intervals, nbIntervals, int2(starts[a], estj + lctj - starts[b]));
+        }
+    }
+    // Case 3
+    for (int a = 0; a < nbEnds; a += 1) {
+        for (int b = 0; b < nbEnds; b += 1) {
+            add(intervals, nbIntervals, int2(esti + lcti - ends[a], ends[b]));
         }
     }
 

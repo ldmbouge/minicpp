@@ -21,34 +21,38 @@ bool Cumulative::energeticReasoning(Activity const* acts, int n, int nbChanged,
             int const estj = acts[j].est;
             int const ectj = estj + acts[j].p;
             int const lctj = acts[j].lst + acts[j].p;
-            int const candidates[IntervalsPerActivityPair][2] = {
-                // Case 1
-                {esti, ectj},
-                {esti, lctj},
-                {lsti, ectj},
-                {lsti, lctj},
-                // Case 2
-                {esti, estj + lctj - esti},
-                {esti, estj + lctj - lsti},
-                {lsti, estj + lctj - esti},
-                {lsti, estj + lctj - lsti},
-                // Case 3
-                {esti + lcti - ectj, ectj},
-                {esti + lcti - ectj, lctj},
-                {esti + lcti - lctj, ectj},
-                {esti + lcti - lctj, lctj}
+            // The candidate intervals are built from the starts of i and the ends of j. A fixed
+            // activity has one start (or end) instead of two, and its pairs give fewer intervals.
+            int const starts[2] = {esti, lsti};
+            int const nbStarts = esti == lsti ? 1 : 2;
+            int const ends[2] = {ectj, lctj};
+            int const nbEnds = ectj == lctj ? 1 : 2;
+            TimeInterval intervals[IntervalsPerActivityPair];
+            int nbIntervals = 0;
+            auto add = [&](int t1, int t2) {
+                if (t1 < t2) {
+                    intervals[nbIntervals] = {t1, t2};
+                    nbIntervals += 1;
+                }
             };
-            // Copies of other candidates, when i or j is fixed
-            unsigned mask = 0xfff;
-            if (esti == lsti)
-                mask &= ~0x0ecu;
-            if (ectj == lctj)
-                mask &= ~0xe0au;
-            for (int q = 0; q < IntervalsPerActivityPair; q += 1) {
-                int const t1 = candidates[q][0];
-                int const t2 = candidates[q][1];
-                if ((mask >> q & 1) == 0 or t1 >= t2)
-                    continue;
+            // Case 1
+            for (int a = 0; a < nbStarts; a += 1) {
+                for (int b = 0; b < nbEnds; b += 1)
+                    add(starts[a], ends[b]);
+            }
+            // Case 2
+            for (int a = 0; a < nbStarts; a += 1) {
+                for (int b = 0; b < nbStarts; b += 1)
+                    add(starts[a], estj + lctj - starts[b]);
+            }
+            // Case 3
+            for (int a = 0; a < nbEnds; a += 1) {
+                for (int b = 0; b < nbEnds; b += 1)
+                    add(esti + lcti - ends[a], ends[b]);
+            }
+            for (int q = 0; q < nbIntervals; q += 1) {
+                int const t1 = intervals[q].start;
+                int const t2 = intervals[q].end;
                 int w = 0;
                 int maxGap = 0;
                 for (int k = 0; k < nbLoads; k += 1) {
