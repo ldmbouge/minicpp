@@ -278,7 +278,7 @@ void LessOrEqual::propagate()
 Minimize::Minimize(var<int>::Ptr& x)
    : _obj(x),_primal(0x7FFFFFFF)
 {
-   auto todo = std::function<void(void)>([this]() {
+   auto todo = Action([this]() {
       _obj->removeAbove(_primal - 1);
    });
    _obj->getSolver()->onFixpoint(todo);
@@ -308,7 +308,7 @@ std::cout << "Primal: " << primal << "\n";
 Maximize::Maximize(var<int>::Ptr& x)
    : _obj(x),_primal(0x80000001)
 {
-   auto todo = std::function<void(void)>([this]() {
+   auto todo = Action([this]() {
       TRYFAIL
          //std::cout << "1=====> objective primal:" << _primal << "  z = " << _obj << std::endl;
          _obj->removeBelow(_primal + 1);

@@ -30,7 +30,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 int main(int argc, char* argv[])
 {
@@ -108,7 +108,7 @@ int main(int argc, char* argv[])
       if (best < 0)
          return Branches({});
       auto x = shoot[best];
-      std::vector<std::function<void(void)>> alts;
+      std::vector<Action> alts;
       for (int d = 0; d < nbDays && d <= mday + 1; d++)
          if (x->contains(d))
             alts.push_back([cp, x, d] { cp->post(x == d); });

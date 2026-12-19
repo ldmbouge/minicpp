@@ -52,7 +52,7 @@ public:
     * This is the only type one should use to manipulate variabes (all
 n    * variables must be solver allocated via the Factory.)
     */
-   typedef handle_ptr<var<int>> Ptr;
+   using Ptr = handle_ptr<var<int>>;
    /**
     * Retrieves the storage manager for this variable
     * @return a smart pointer to the memory manager.
@@ -158,7 +158,7 @@ n    * variables must be solver allocated via the Factory.)
     * has a single method to `detach` it from the variable is is attached to.
     * the primary use of this ability is to implement *watched literals*.
     */
-   virtual TLCNode* whenBind(std::function<void(void)>&& f) = 0;
+   virtual TLCNode* whenBind(Action&& f) = 0;
    /**
     * Observer. This method registers a new observer with the variable
     * that will be notified whenever the domain of the variable is updated 
@@ -172,7 +172,7 @@ n    * variables must be solver allocated via the Factory.)
     * has a single method to `detach` it from the variable is is attached to.
     * the primary use of this ability is to implement *watched literals*.
     */
-   virtual TLCNode* whenBoundsChange(std::function<void(void)>&& f) = 0;
+   virtual TLCNode* whenBoundsChange(Action&& f) = 0;
    /**
     * Observer. This method registers a new observer with the variable
     * that will be notified whenever the domain of the variable changes 
@@ -186,7 +186,7 @@ n    * variables must be solver allocated via the Factory.)
     * has a single method to `detach` it from the variable is is attached to.
     * the primary use of this ability is to implement *watched literals*.
     */
-   virtual TLCNode* whenDomainChange(std::function<void(void)>&& f) = 0;
+   virtual TLCNode* whenDomainChange(Action&& f) = 0;
    /**
     * Call back. This method register the `propagate` method of the
     * specified constraint as a callback in case the domain of the variable
@@ -197,7 +197,7 @@ n    * variables must be solver allocated via the Factory.)
     * @param c the constraint (propagator) to invoke the callback on.
     * @return Adding a callback amounts to adding an observer. Therefore
     * the method returns the same abstract value from the Observer method.
-    * @see whenBind(std::function<void(void)>&& f)
+    * @see whenBind(Action&& f)
     */ 
    virtual TLCNode* propagateOnBind(Constraint::Ptr c)          = 0;
    /**
@@ -211,7 +211,7 @@ n    * variables must be solver allocated via the Factory.)
     * @param c the constraint (propagator) to invoke the callback on.
     * @return Adding a callback amounts to adding an observer. Therefore
     * the method returns the same abstract value from the Observer method.
-    * @see whenBoundsChange(std::function<void(void)>&& f)
+    * @see whenBoundsChange(Action&& f)
     * @see Constraint
     */ 
    virtual TLCNode* propagateOnBoundChange(Constraint::Ptr c)   = 0;
@@ -225,7 +225,7 @@ n    * variables must be solver allocated via the Factory.)
     * @param c the constraint (propagator) to invoke the callback on.
     * @return Adding a callback amounts to adding an observer. Therefore
     * the method returns the same abstract value from the Observer method.
-    * @see whenDomainChange(std::function<void(void)>&& f)
+    * @see whenDomainChange(Action&& f)
     * @see Constraint
     */ 
    virtual TLCNode* propagateOnDomainChange(Constraint::Ptr c ) = 0;

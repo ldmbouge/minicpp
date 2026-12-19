@@ -24,7 +24,7 @@
 #include "core/constraint.hpp"
 #include "constraints/table.hpp"
 #include "constraints/regular.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 int main() {
    using namespace std;

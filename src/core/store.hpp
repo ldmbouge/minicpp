@@ -41,7 +41,7 @@ class Storage {
       std::size_t  _sz;
       Segment(std::size_t tsz);
       ~Segment();
-      typedef std::shared_ptr<Segment> Ptr;
+      using Ptr = std::shared_ptr<Segment>;
    };
    Trailer::Ptr                         _ctx;
    std::vector<Storage::Segment::Ptr> _store;
@@ -61,7 +61,7 @@ public:
     */
    Storage(Trailer::Ptr ctx,std::size_t defSize = SEGSIZE); 
    ~Storage();
-   typedef handle_ptr<Storage> Ptr;
+   using Ptr = handle_ptr<Storage>;
    /**
     * @brief Grabs a block of memory large enough to hold the specified number of bytes.
     *
@@ -134,7 +134,7 @@ class Pool {
       std::size_t  _sz;
       Segment(std::size_t tsz) { _base = new char[tsz];_sz = tsz;}
       ~Segment()               { delete[] _base;}
-      typedef std::shared_ptr<Segment> Ptr;
+      using Ptr = std::shared_ptr<Segment>;
    };
    Segment** _store;
    const std::size_t   _segSize;
@@ -145,7 +145,7 @@ class Pool {
 public:
    Pool(std::size_t defSize = SEGSIZE);
    ~Pool();
-   typedef handle_ptr<Pool> Ptr;
+   using Ptr = handle_ptr<Pool>;
    void* allocate(std::size_t sz);
    void free(void* ptr) {}
    /**

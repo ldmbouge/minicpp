@@ -38,9 +38,9 @@ IntVarImpl::IntVarImpl(CPSolver::Ptr& cps,int min,int max)
 {}
 
 class ClosureConstraint : public Constraint {
-    std::function<void(void)> _f;
+    Action _f;
 public:
-    ClosureConstraint(CPSolver::Ptr cp,std::function<void(void)>&& f)
+    ClosureConstraint(CPSolver::Ptr cp,Action&& f)
         : Constraint(cp),
           _f(std::move(f)) {}
     void post() {}
@@ -49,15 +49,15 @@ public:
     }
 };
 
-TLCNode* IntVarImpl::whenBind(std::function<void(void)>&& f)
+TLCNode* IntVarImpl::whenBind(Action&& f)
 {
     return propagateOnBind(new (getSolver()) ClosureConstraint(_solver,std::move(f)));  
 }
-TLCNode* IntVarImpl::whenBoundsChange(std::function<void(void)>&& f)
+TLCNode* IntVarImpl::whenBoundsChange(Action&& f)
 {
     return propagateOnBoundChange(new (getSolver()) ClosureConstraint(_solver,std::move(f)));  
 }
-TLCNode* IntVarImpl::whenDomainChange(std::function<void(void)>&& f)
+TLCNode* IntVarImpl::whenDomainChange(Action&& f)
 {
     return propagateOnDomainChange(new (getSolver()) ClosureConstraint(_solver,std::move(f)));  
 }

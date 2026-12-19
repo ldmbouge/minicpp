@@ -28,7 +28,7 @@
 #include <random>
 #include <string>
 #include <vector>
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "util/RuntimeMonitor.hpp"
 #include "core/range.hpp"
 #include "jobshop.hpp"

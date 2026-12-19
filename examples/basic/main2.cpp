@@ -19,7 +19,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 void pdebug(std::vector<var<int>::Ptr>& x)
 {

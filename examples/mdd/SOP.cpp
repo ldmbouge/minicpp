@@ -24,7 +24,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "mdd/mdd.hpp"
 #include "mdd/mddrelax.hpp"
 #include "mdd/mddConstraints.hpp"
@@ -198,7 +198,7 @@ void buildModel(int numVars, vector<vector<int>> matrix, int mode, int width, in
          //} | [=] {
          //   cp->post(x != c);
          //};
-         std::vector<std::function<void(void)>> branches;
+         std::vector<Action> branches;
          for (int i = x->min(); i <= x->max(); i++) {
             if (x->contains(i)) branches.push_back([=] { cp->post(x == i); });
          }

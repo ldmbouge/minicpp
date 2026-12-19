@@ -16,7 +16,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "mdd/mddrelax.hpp"
 #include "mdd/mddConstraints.hpp"
 #include "util/RuntimeMonitor.hpp"
@@ -457,7 +457,7 @@ void buildModel(CPSolver::Ptr cp, vector<Job>& jobs, vector<vector<int>> compat,
       }
 
       if (x) {
-         int bv;
+         int bv = x->min();   // every case sets it; this keeps gcc from warning
          int i = x->getId();
          int largest;
          switch (valueSearchHeuristic) {
@@ -512,8 +512,6 @@ void buildModel(CPSolver::Ptr cp, vector<Job>& jobs, vector<vector<int>> compat,
    extern int iterMDD;
    extern int nbCSDown;
    extern int splitCS,pruneCS,potEXEC;
-   extern int nbCONSCall,nbCONSFail;
-   extern int nbAECall,nbAEFail;
    extern int hitCSDown;
 
    std::cout << "I/C  : " << (double)iterMDD/stat.numberOfNodes() << '\n';

@@ -46,7 +46,7 @@
 #include <vector>
 #include "core/fail.hpp"
 #include "core/intvar.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "core/solver.hpp"
 
 /**
@@ -127,7 +127,7 @@ class FDS {
    // One branch of a choice: apply it, propagate, update its rating. A failure
    // is caught to rate the branch, then propagated as usual. No heap memory is
    // allocated here (failures are longjmps by default).
-   std::function<void(void)> branch(int choice, bool positive) {
+   Action branch(int choice, bool positive) {
       return [this, choice, positive]() {
          Choice const c = _choices[choice];
          snapshot();

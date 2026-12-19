@@ -15,13 +15,11 @@
 
 #include "search.hpp"
 #include <cassert>
-#include "intvar.hpp"
-#include "constraint.hpp"
-#include "tracer.hpp"
+#include "core/intvar.hpp"
+#include "core/constraint.hpp"
+#include "core/tracer.hpp"
 
 class StopException {};
-
-typedef std::function<void(void)> VVFun;
 
 SearchStatistics DFSearch::solve(SearchStatistics& stats,Limit limit)
 {
@@ -29,13 +27,23 @@ SearchStatistics DFSearch::solve(SearchStatistics& stats,Limit limit)
     stats.setPropagators(_cp->getNbProp());
     auto const prevStats = _cp->searchStatistics();   // restored below: searches may nest
     _cp->setSearchStatistics(&stats);
-    _sm->withNewState(VVFun([this,&stats,&limit]() {
-                               try {
-                                  dfs(stats,limit);
-                               } catch(StopException& sx) {
-                                  stats.setNotCompleted();
-                               }
-                            }));
+    try {
+       _sm->withNewState(Action([this,&stats,&limit]() {
+                                  try {
+                                     // The branching may fail at the root: the search then
+                                     // fails there, with nothing to explore.
+                                     if (runFailable([&] { dfs(stats,limit); }))
+                                        stats.incrFailures();
+                                  } catch(StopException& sx) {
+                                     stats.setNotCompleted();
+                                  }
+                               }));
+    } catch(...) {
+       // An error (not a failure) left the search: withNewState has put the state
+       // back at the root, and the solver is usable again.
+       _cp->setSearchStatistics(prevStats);
+       throw;
+    }
     _cp->setSearchStatistics(prevStats);
     stats.setSolveTime();
     stats.setPropagations(_cp->getPropagations());
@@ -56,28 +64,28 @@ SearchStatistics DFSearch::solve()
     return stats;
 }
 
-SearchStatistics DFSearch::solveSubjectTo(Limit limit,std::function<void(void)> subjectTo)
+SearchStatistics DFSearch::solveSubjectTo(Limit limit,Action subjectTo)
 {
     SearchStatistics stats;
     auto const prevStats = _cp->searchStatistics();
     _cp->setSearchStatistics(&stats);
-    _sm->withNewState(VVFun([this,&stats,&limit,&subjectTo]() {
-                               try {
-                                  // subjectTo may fail at the root (e.g. an LNS fragment that is
-                                  // infeasible): there is then nothing to search. Without this
-                                  // TRYFAIL, failNow() would jump through a null jmp_buf.
-                                  bool feasible = true;
-                                  TRYFAIL {
-                                     subjectTo();
-                                  } ONFAIL {
-                                     feasible = false;
-                                  } ENDFAIL
-                                  if (feasible)
-                                     dfs(stats,limit);
-                                  else
-                                     stats.incrFailures();
-                               } catch(StopException& sx) {}
-                            }));
+    try {
+       _sm->withNewState(Action([this,&stats,&limit,&subjectTo]() {
+                                  try {
+                                     // subjectTo may fail at the root (e.g. an LNS fragment that is
+                                     // infeasible): there is then nothing to search. Without this
+                                     // guard, failNow() would jump through a null jmp_buf.
+                                     bool const feasible = !runFailable([&] { subjectTo(); });
+                                     if (feasible)
+                                        dfs(stats,limit);
+                                     else
+                                        stats.incrFailures();
+                                  } catch(StopException& sx) {}
+                               }));
+    } catch(...) {
+       _cp->setSearchStatistics(prevStats);
+       throw;
+    }
     _cp->setSearchStatistics(prevStats);
     return stats;
 }
@@ -106,20 +114,15 @@ SearchStatistics DFSearch::optimize(Objective::Ptr obj)
    return optimize(obj,[](const SearchStatistics& ss) { return false;});
 }
 
-SearchStatistics DFSearch::optimizeSubjectTo(Objective::Ptr obj,Limit limit,std::function<void(void)> subjectTo)
+SearchStatistics DFSearch::optimizeSubjectTo(Objective::Ptr obj,Limit limit,Action subjectTo)
 {
    SearchStatistics stats;
-   _sm->withNewState(VVFun([this,&stats,obj,&limit,&subjectTo]() {
+   _sm->withNewState(Action([this,&stats,obj,&limit,&subjectTo]() {
                               try {
                                  // subjectTo may fail at the root (e.g. an LNS fragment that is
                                  // infeasible): there is then nothing to search. Without this
-                                 // TRYFAIL, failNow() would jump through a null jmp_buf.
-                                 bool feasible = true;
-                                 TRYFAIL {
-                                    subjectTo();
-                                 } ONFAIL {
-                                    feasible = false;
-                                 } ENDFAIL
+                                 // guard, failNow() would jump through a null jmp_buf.
+                                 bool const feasible = !runFailable([&] { subjectTo(); });
                                  if (feasible)
                                     stats = optimize(obj,limit);
                                  else
@@ -152,29 +155,31 @@ void DFSearch::dfs(SearchStatistics& stats,const Limit& limit)
 	  //std::cout << "IN DFS branch iter:" << std::distance(branches.begin(),cur) << "\n";             
           const auto& alt = *cur;
           _sm->saveState();
+          bool failed;
           try {
-             TRYFAIL {
+             // A failure is failNow(), or a failure exception thrown by Python code
+             // (an alternative, a branching, a solution listener): see runFailable.
+             failed = runFailable([&] {
                 if (cur != last)
                    stats.incrNodes();
-                //std::cout << "calling alt:" << "\n";
-		alt();
-		//std::cout << "DFS::back from alt. Recur?" << "\n";
+                alt();
                 dfs(stats, limit);
-             } ONFAIL {
- 	       //std::cout << "DFS::GOT A FAIL" << "\n";
-                stats.incrFailures();
-                notifyFailure();
-             }
-             ENDFAIL {
-	        //std::cout << "END-FAIL" << "\n";
-                _sm->restoreState();
-             }
-          } catch(...) {  // the C++ exception catching is to stay compatible with python interfaces. 0-cost for C++
-	    //std::cout << "DFS::IN catch(...)\n"; 
-	     stats.incrFailures();
-             notifyFailure();
+             });
+          } catch(StopException& sx) {
+             // The limit fired below: the search unwinds level by level, and each
+             // level counts the interrupted alternative as a failure.
+             failed = true;
+          } catch(...) {
+             // An error, not a failure: it leaves the search (solve then puts the
+             // state back at the root).
              _sm->restoreState();
+             throw;
           }
+          if (failed) {
+             stats.incrFailures();
+             notifyFailure();
+          }
+          _sm->restoreState();
        }
        if (limit(stats)) {
           throw StopException();
@@ -191,22 +196,23 @@ void DFSearch::dfsUnbounded(Branches& branches,SearchStatistics& stats,const Lim
       if (!alt) break;                     // no more alternatives
       stats.incrNodes();
       _sm->saveState();
+      bool failed;
       try {
-         TRYFAIL {
+         failed = runFailable([&] {
             alt();
             dfs(stats, limit);
-         } ONFAIL {
-            stats.incrFailures();
-            notifyFailure();
-         }
-         ENDFAIL {
-            _sm->restoreState();
-         }
-      } catch(...) {  // same as dfs: also lets a StopException unwind level by level
+         });
+      } catch(StopException& sx) {   // as in dfs: the search unwinds level by level
+         failed = true;
+      } catch(...) {                 // as in dfs: an error leaves the search
+         _sm->restoreState();
+         throw;
+      }
+      if (failed) {
          stats.incrFailures();
          notifyFailure();
-         _sm->restoreState();
       }
+      _sm->restoreState();
    }
    if (limit(stats))
       throw StopException();
@@ -218,7 +224,7 @@ SearchStatistics BFSearch::solve(SearchStatistics& stats,Limit limit)
     stats.setPropagators(_cp->getNbProp());
     _cp->startSearch();
     Trailer::Ptr trail = _sm;
-    trail->withNewState(VVFun([this,&stats,&limit]() {
+    trail->withNewState(Action([this,&stats,&limit]() {
                                try {
                                   bfs(stats,limit);
                                } catch(StopException& sx) {
@@ -283,12 +289,8 @@ void BFSearch::bfs(SearchStatistics& stats,const Limit& limit)
          //nS++;
          //std::cout<< "BFSFail -> sol " << nS << std::endl;
          stats.incrSolutions();
-         //Catch fail from tightening objective
-         TRYFAIL {
-            notifySolution();
-         } ONFAIL {
-         } ENDFAIL {
-         }
+         // A failure here (tightening the objective) is ignored; an error propagates.
+         runFailable([&] { notifySolution(); });
       } else {
          _cp->startBranching();
          // if (branches.size() > 1)
@@ -298,24 +300,24 @@ void BFSearch::bfs(SearchStatistics& stats,const Limit& limit)
          {
             const auto& alt = *cur;
             _before = tracer->captureCheckpoint();
+            bool failed;
             try {
-               TRYFAIL {
+               failed = runFailable([&] {
                   if (cur != last)
                      stats.incrNodes();
                   alt();
                   _frontier.push(BFSNode(tracer->captureCheckpoint(), _objective ? _objective->value() : 0, tracer->level()));
-               } ONFAIL {
-                  stats.incrFailures();
-                  notifyFailure();
-               }
-               ENDFAIL {
-                  tracer->restoreCheckpoint(_before,_cp);
-               }
-            } catch(...) {  // the C++ exception catching is to stay compatible with python interfaces. 0-cost for C++
+               });
+            } catch(...) {   // an error, not a failure: it leaves the search
+               tracer->restoreCheckpoint(_before,_cp);
+               _cp->endBranching();
+               throw;
+            }
+            if (failed) {
                stats.incrFailures();
                notifyFailure();
-               tracer->restoreCheckpoint(_before,_cp);
             }
+            tracer->restoreCheckpoint(_before,_cp);
          }
          _cp->endBranching();
       }
@@ -338,19 +340,15 @@ void BFSearch::bfs(SearchStatistics& stats,const Limit& limit)
             }
          }
          if (feasibleNodeFound) {
-            try {
-               TRYFAIL {
-                  successfulRestore = tracer->restoreCheckpoint(node._checkpoint,_cp);
-               } ONFAIL {
-                  stats.incrFailures();
-                  notifyFailure();
-                  successfulRestore = false;
-               } ENDFAIL {
-               }
-            } catch(...) {  // the C++ exception catching is to stay compatible with python interfaces. 0-cost for C++
+            bool restored = false;
+            bool const failed = runFailable([&] {
+               restored = tracer->restoreCheckpoint(node._checkpoint,_cp);
+            });
+            if (failed) {
                stats.incrFailures();
                notifyFailure();
             }
+            successfulRestore = !failed && restored;
          } else {
             if (_objective)
                _objective->setDual(_objective->primal());

@@ -26,23 +26,23 @@
 #include <memory>
 #include <type_traits>
 
-#include "solver.hpp"
-#include "constraint.hpp"
+#include "core/solver.hpp"
+#include "core/constraint.hpp"
 #include "util/RuntimeMonitor.hpp"
-#include "commandList.hpp"
+#include "core/commandList.hpp"
 #include "util/utils.hpp"
 #include <cassert>
 
 class Branches {
-   std::vector<std::function<void(void)>>         _alts;
-   std::function<std::function<void(void)>(void)> _next;   // set only for unbounded Branches
+   std::vector<Action>         _alts;
+   std::function<Action(void)> _next;   // set only for unbounded Branches
 public:
    Branches(const Branches& b) : _alts(std::move(b._alts)), _next(b._next) {}
-   Branches(std::vector<std::function<void(void)>> alts) : _alts(alts) {}
-   Branches(std::initializer_list<std::function<void(void)>> alts) { _alts.insert(_alts.begin(),alts.begin(),alts.end());}
+   Branches(std::vector<Action> alts) : _alts(alts) {}
+   Branches(std::initializer_list<Action> alts) { _alts.insert(_alts.begin(),alts.begin(),alts.end());}
    ~Branches() {}
-   std::vector<std::function<void(void)>>::iterator begin() { return _alts.begin();}
-   std::vector<std::function<void(void)>>::iterator end()   { return _alts.end();}
+   auto begin() { return _alts.begin();}
+   auto end()   { return _alts.end();}
    size_t size() const { return _alts.size();}
    /**
     * Branches whose alternatives are produced on demand: DFS calls next() for
@@ -52,13 +52,13 @@ public:
    // An unbounded Branches holds one placeholder alternative, so that the
    // combinators' "done" test (size() == 0) correctly sees it as non-empty.
    // DFS never runs the placeholder: it pulls alternatives with next() instead.
-   static Branches unbounded(std::function<std::function<void(void)>(void)> next) {
-      Branches b(std::vector<std::function<void(void)>>{ [] { failNow(); } });
+   static Branches unbounded(std::function<Action(void)> next) {
+      Branches b(std::vector<Action>{ [] { failNow(); } });
       b._next = std::move(next);
       return b;
    }
    bool isUnbounded() const { return (bool)_next;}
-   std::function<void(void)> next() { return _next();}
+   Action next() { return _next();}
 };
 
 /*
@@ -132,14 +132,14 @@ public:
    }
 };
 
-typedef std::function<bool(const SearchStatistics&)> Limit;
+using Limit = std::function<bool(const SearchStatistics&)>;
 
 class DFSearch {
-   StateManager::Ptr                      _sm;
-   CPSolver::Ptr                          _cp;
-   std::function<Branches(void)>   _branching;
-   std::vector<std::function<void(void)>>    _solutionListeners;
-   std::vector<std::function<void(void)>>    _failureListeners;
+   StateManager::Ptr             _sm;
+   CPSolver::Ptr                 _cp;
+   std::function<Branches(void)> _branching;
+   std::vector<Action>           _solutionListeners;
+   std::vector<Action>           _failureListeners;
    // Objectives whose tighten() is already a solution listener. optimize can be
    // called many times on the same objective (restarts, LNS): the listener must be
    // registered once, not once per call.
@@ -163,17 +163,17 @@ public:
    // }
    template <class B> void onSolution(B c) { _solutionListeners.emplace_back(std::move(c));}
    template <class B> void onFailure(B c)  { _failureListeners.emplace_back(std::move(c));}
-   void notifySolution() { for_each(_solutionListeners.begin(),_solutionListeners.end(),[](std::function<void(void)>& c) { c();});}
-   void notifyFailure()  { for_each(_failureListeners.begin(),_failureListeners.end(),[](std::function<void(void)>& c) { c();});}
+   void notifySolution() { for_each(_solutionListeners.begin(),_solutionListeners.end(),[](Action& c) { c();});}
+   void notifyFailure()  { for_each(_failureListeners.begin(),_failureListeners.end(),[](Action& c) { c();});}
    SearchStatistics solve(SearchStatistics& stat,Limit limit);
    SearchStatistics solve(Limit limit);
    SearchStatistics solve();
-   SearchStatistics solveSubjectTo(Limit limit,std::function<void(void)> subjectTo);
+   SearchStatistics solveSubjectTo(Limit limit,Action subjectTo);
    SearchStatistics optimize(Objective::Ptr obj,SearchStatistics& stat,Limit limit);
    SearchStatistics optimize(Objective::Ptr obj,SearchStatistics& stat);
    SearchStatistics optimize(Objective::Ptr obj,Limit limit);
    SearchStatistics optimize(Objective::Ptr obj);
-   SearchStatistics optimizeSubjectTo(Objective::Ptr obj,Limit limit,std::function<void(void)> subjectTo);
+   SearchStatistics optimizeSubjectTo(Objective::Ptr obj,Limit limit,Action subjectTo);
 };
 
 class BFSNode {
@@ -196,11 +196,11 @@ struct BFSNodeCompare
 };
 
 class BFSearch {
-   Trailer::Ptr                      _sm;
-   CPSemSolver::Ptr                          _cp;
-   std::function<Branches(void)>   _branching;
-   std::vector<std::function<void(void)>>    _solutionListeners;
-   std::vector<std::function<void(void)>>    _failureListeners;
+   Trailer::Ptr                  _sm;
+   CPSemSolver::Ptr              _cp;
+   std::function<Branches(void)> _branching;
+   std::vector<Action>           _solutionListeners;
+   std::vector<Action>           _failureListeners;
    // Objectives whose tighten() is already a solution listener. optimize can be
    // called many times on the same objective (restarts, LNS): the listener must be
    // registered once, not once per call.
@@ -224,8 +224,8 @@ public:
    SearchStatistics solve();
    template <class B> void onSolution(B c) { _solutionListeners.emplace_back(std::move(c));}
    template <class B> void onFailure(B c)  { _failureListeners.emplace_back(std::move(c));}
-   void notifySolution() { for_each(_solutionListeners.begin(),_solutionListeners.end(),[](std::function<void(void)>& c) { c();});}
-   void notifyFailure()  { for_each(_failureListeners.begin(),_failureListeners.end(),[](std::function<void(void)>& c) { c();});}
+   void notifySolution() { for_each(_solutionListeners.begin(),_solutionListeners.end(),[](Action& c) { c();});}
+   void notifyFailure()  { for_each(_failureListeners.begin(),_failureListeners.end(),[](Action& c) { c();});}
    SearchStatistics optimize(Objective::Ptr obj,SearchStatistics& stat,Limit limit);
    SearchStatistics optimize(Objective::Ptr obj,SearchStatistics& stat);
    SearchStatistics optimize(Objective::Ptr obj,Limit limit);
@@ -272,7 +272,7 @@ std::function<Branches(void)> land(B b, Bs... bs)
    return land(std::move(vec));
 }
 
-inline Branches operator|(std::function<void(void)> b0, std::function<void(void)> b1) {
+inline Branches operator|(Action b0, Action b1) {
    return Branches({ b0,b1 });
 }
 
@@ -315,16 +315,15 @@ namespace detail {
       };
       auto st = std::make_shared<State>(cp->getStateManager());
       auto isExceeded = [st, lim]() -> bool { return st->isExceeded(lim); };
-      // (the scope is not called `st` here: TRYFAIL declares a local of that name)
-      auto wrap = [st](std::function<void(void)> alt) -> std::function<void(void)> {
+      // runFailable also sees a failure raised by Python code in alt (an exception,
+      // not a longjmp), so that it is counted in the scope too.
+      auto wrap = [st](Action alt) -> Action {
          return [scope = st, alt] {
             scope->countTry();
-            TRYFAIL
-               alt();
-            ONFAIL
+            if (runFailable([&] { alt(); })) {
                scope->countFailure();
                failNow();                        // still a failure for dfs
-            ENDFAIL
+            }
          };
       };
       return [cp, st, isExceeded, wrap, body]() -> Branches {
@@ -341,11 +340,11 @@ namespace detail {
             return b;
          }
          if (b.isUnbounded())                       // e.g. a repeat inside the scope
-            return Branches::unbounded([b, wrap]() mutable -> std::function<void(void)> {
+            return Branches::unbounded([b, wrap]() mutable -> Action {
                auto alt = b.next();
                return alt ? wrap(alt) : alt;
             });
-         std::vector<std::function<void(void)>> alts;
+         std::vector<Action> alts;
          for (auto& alt : b) alts.push_back(wrap(alt));
          return Branches(alts);
       };
@@ -414,7 +413,7 @@ std::function<Branches(void)> repeat(CPSolver::Ptr cp, Body body, OnRepeat onRep
             st->complete();
          return b;
       }
-      return Branches::unbounded([cp, st, onRepeat, until]() -> std::function<void(void)> {
+      return Branches::unbounded([cp, st, onRepeat, until]() -> Action {
          if (until() || cp->isAborted())
             return nullptr;
          int const k = st->nextIteration();
@@ -1028,7 +1027,7 @@ template <class Var> Branches indomain_max(CPSolver::Ptr cp, Var var) {
  */
 template <class Var> Branches indomainUpTo(CPSolver::Ptr cp, Var var, int lo, int hi) {
    using namespace Factory;
-   std::vector<std::function<void(void)>> alts;
+   std::vector<Action> alts;
    if (var)
       for(int v = lo; v <= hi; v++)
          alts.push_back([cp,var,v] { return cp->post(var == v);});

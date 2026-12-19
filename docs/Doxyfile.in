@@ -75,6 +75,12 @@ HTML_COLORSTYLE        = LIGHT
 HTML_EXTRA_STYLESHEET  = "@AWESOME_CSS_DIR@/doxygen-awesome.css" \
                          "@AWESOME_CSS_DIR@/doxygen-awesome-sidebar-only.css"
 
+# Formulas (\f$...\f$) are typeset by MathJax in the browser. Rendering them to PNG
+# instead runs LaTeX for every formula on every run (most of the docs build time);
+# the catch is that viewing the formulas needs the MathJax CDN (network access).
+USE_MATHJAX            = YES
+MATHJAX_VERSION        = MathJax_3
+
 # Graphs (need Graphviz; HAVE_DOT is YES/NO depending on whether CMake found it)
 # Class, collaboration, include, group and directory graphs are on by default.
 HAVE_DOT               = @Doxygen_dot_FOUND@

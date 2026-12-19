@@ -25,8 +25,9 @@ static inline void failNow() {
     throw Failure;
 }
 
+// Only a failure is caught: any other exception propagates (see runFailable).
 #define TRYFAIL try {
-#define ONFAIL  } catch(...) {
+#define ONFAIL  } catch(Status) {
 #define ENDFAIL }
 
 #else
@@ -54,5 +55,61 @@ static inline void failNow() {
 }
 
 #endif
+
+#include <exception>
+
+/**
+ * A test telling whether a caught exception is a solver failure. See setFailureTest.
+ */
+using FailureTest = bool (*)(const std::exception_ptr&);
+
+/**
+ * Add to what isFailureException accepts. The Python bindings use it to recognize
+ * their minicpp.Failure exception, raised by a solver failure in Python code (an
+ * alternative, a solution listener, ...) and caught by the search. nullptr (the
+ * default) leaves only a thrown Status.
+ */
+void setFailureTest(FailureTest test);
+
+/**
+ * Whether the exception p is a solver failure: a thrown Status (failNow() under
+ * CPPFAIL, or a binding reporting one), or what the test given to setFailureTest
+ * accepts. Any other exception is an error, not a failure.
+ */
+bool isFailureException(const std::exception_ptr& p);
+
+/**
+ * Run body, and tell whether it failed: by failNow(), or by throwing a failure
+ * exception (see isFailureException). Any other exception propagates, so an error
+ * is never mistaken for a failure.
+ *
+ * In longjmp mode, a C++ exception leaving a TRYFAIL body skips the restore of
+ * the failure handler: ptr would keep pointing at that body's jmp_buf, which no
+ * longer exists. The handler is therefore restored here before going on.
+ * Note that the catch below never longjmps: a caller that must turn the result
+ * into failNow() does so after runFailable returns.
+ */
+template <class F> bool runFailable(F&& body)
+{
+#if !defined(CPPFAIL)
+   jmp_buf* const saved = ptr;
+#endif
+   bool failed = false;
+   try {
+      TRYFAIL {
+         body();
+      } ONFAIL {
+         failed = true;
+      } ENDFAIL
+   } catch (...) {
+#if !defined(CPPFAIL)
+      ptr = saved;
+#endif
+      if (!isFailureException(std::current_exception()))
+         throw;
+      failed = true;
+   }
+   return failed;
+}
 
 #endif

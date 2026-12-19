@@ -71,7 +71,7 @@ inline int computeSize(int a,std::initializer_list<int> li)
 
 template<class Container,class T,int a> class matrix {
    Container    _data;
-   std::array<int,a>  _dim;
+   std::array<int,a>  _dim {};
 public:
    friend class MSlice<Container,T,a,a-1>;
    matrix(std::initializer_list<int> li) {

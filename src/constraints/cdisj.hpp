@@ -48,7 +48,7 @@
  */
 class CDisjunction : public Constraint {
 public:
-   typedef handle_ptr<CDisjunction> Ptr;
+   using Ptr = handle_ptr<CDisjunction>;
    /**
     * @brief One clause of a CDisjunction, as seen by the body that states it.
     *

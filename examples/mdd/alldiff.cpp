@@ -33,7 +33,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "mdd/mdd.hpp"
 #include "util/RuntimeMonitor.hpp"
 #include "mdd/mddrelax.hpp"
@@ -186,10 +186,8 @@ void buildModel(CPSolver::Ptr cp, int relaxSize, int mode, int maxRebootDistance
      std::cout << "model infeasible during post" << std::endl;
      std::cout << "Time : " << RuntimeMonitor::milli(start,end) << '\n';
   extern int iterMDD;
-  extern int nbCSDown,hitCSDown,nbCSUp,hitCSUp;
+  extern int nbCSDown;
   extern int splitCS,pruneCS,potEXEC;
-  extern int nbCONSCall,nbCONSFail;
-  extern int nbAECall,nbAEFail;
   extern int fullReboot, partialReboot;
   std::cout << "Full Reboot: " << fullReboot << "\n";
   std::cout << "Partial Reboot: " << partialReboot << "\n";

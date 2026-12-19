@@ -29,7 +29,7 @@
 #include "core/acstr.hpp"
 #include "core/matrix.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "constraints/table.hpp"
 #include "constraints/lex.hpp"
 #include "constraints/regular.hpp"
@@ -41,7 +41,7 @@ PYBIND11_DECLARE_HOLDER_TYPE(T, handle_ptr<T>,true);
 
 // Run a solver call that may fail. failNow() longjmps (unless CPPFAIL), and a longjmp
 // must never cross Python or pybind11 frames: catch it here and rethrow it as a C++
-// Failure, which pybind11 turns into RuntimeError("FAIL"). Every binding whose C++
+// Failure, which the translator turns into minicpp.Failure. Every binding whose C++
 // code can reach failNow() (pruning a domain, posting, running the fixpoint) goes
 // through this.
 template <class F> static auto guard(F&& body) -> decltype(body())
@@ -61,6 +61,27 @@ template <class F> static auto guard(F&& body) -> decltype(body())
          throw Failure;
       } ENDFAIL
       return rv;
+   }
+}
+
+// minicpp.Failure, the Python exception for a solver failure (a RuntimeError with
+// message "FAIL"). Created once, when the module is imported.
+PYBIND11_CONSTINIT static py::gil_safe_call_once_and_store<py::object> failureType;
+
+// Tells the search (see setFailureTest in fail.hpp) which exceptions are failures. A
+// solver failure inside Python code (an alternative, a branching, a solution listener,
+// LNS's freeze) reaches the search as minicpp.Failure, wrapped by pybind11 in
+// py::error_already_set; any other Python exception is an error, which leaves the
+// search and reaches the caller of solve/optimize. The search runs on the Python
+// thread, which holds the GIL: matches() may look at the Python exception.
+static bool isPythonFailure(const std::exception_ptr& p)
+{
+   try {
+      std::rethrow_exception(p);
+   } catch (py::error_already_set& e) {
+      return e.matches(failureType.get_stored());
+   } catch (...) {
+      return false;
    }
 }
 
@@ -96,10 +117,13 @@ Conventions:
 
 - Failure. When propagation proves that the model has no solution, the call that
   triggered it (cp.post, x.assign, x <= 3, sum(xs), ...) raises
-  RuntimeError("FAIL"). While modeling (at the root), this means the model has no
-  solution, and the domains are left as propagation found them. Inside a search
-  (a branching, an alternative, a callback such as LNS's freeze), the node fails and
-  the search backtracks, restoring the domains. Bad arguments raise ValueError.
+  minicpp.Failure, a RuntimeError whose message is "FAIL". While modeling (at the
+  root), this means the model has no solution, and the domains are left as
+  propagation found them. Inside a search (a branching, an alternative, a callback
+  such as LNS's freeze), the node fails and the search backtracks, restoring the
+  domains. Any other exception raised in a callback is an error: it stops the
+  search, which puts the domains back as they were before it, and reaches the caller
+  of solve/optimize. Bad arguments raise ValueError.
 - Constraints vs. immediate effects. Functions named after a constraint
   (allDifferent, table, knapsack, ...) and the comparisons between variables
   (x == y, x <= y) return a constraint to pass to cp.post. Unary comparisons with a
@@ -107,7 +131,7 @@ Conventions:
   while x == c and x != c return a description to post.
 - Expressions. x + c, x * c, -x and b * c are views (no constraint posted). Functions
   that return a fresh variable (sum(xs), element(array, y), isEqual(x, c), ...) post
-  the constraint defining it right away, so they can raise RuntimeError("FAIL").
+  the constraint defining it right away, so they can raise Failure.
 - Search. A branching is a function of no arguments returning Branches, the
   alternatives to try at the current node; empty Branches means a solution. Prefer
   the built-in branchings (firstFail, forall, label, ...): they run in C++, while a
@@ -117,14 +141,22 @@ Conventions:
 
 The C++ documentation (doxygen) describes the algorithms behind each constraint.)doc";
 
+   failureType.call_once_and_store_result([&]() -> py::object {
+      return py::exception<Status>(m,"Failure",PyExc_RuntimeError);
+   });
+   m.attr("Failure").attr("__doc__") = "A solver failure: propagation proved that there is no "
+      "solution below the current node (message: FAIL). A RuntimeError. Inside a search, "
+      "the node fails and the search backtracks; any other exception stops the search.";
+   setFailureTest(isPythonFailure);
    py::register_exception_translator([](std::exception_ptr p) {
-                                        // Only the solver's failure (a thrown Status) becomes "FAIL";
+                                        // Only the solver's failure (a thrown Status) becomes Failure;
                                         // anything else escapes to pybind11's standard translators
                                         // (std::invalid_argument -> ValueError, ...).
                                         try {
-                                           if (p) std::rethrow_exception(p);
+                                           if (p)
+                                              std::rethrow_exception(p);
                                         } catch (Status) {
-                                           PyErr_SetString(PyExc_RuntimeError, "FAIL");
+                                           py::set_error(failureType.get_stored(), "FAIL");
                                         }
                                      });
 
@@ -134,10 +166,10 @@ Each alternative is a function of no arguments, typically posting one constraint
 (``lambda: cp.post(x == 3)``). Empty Branches tells the search that the branching
 has no decision left: the node is a solution.)doc")
       .def(py::init<>(),"No alternative: the node is a solution (or the branching is done).")
-      .def(py::init<std::function<void(void)>,std::function<void(void)>>(),py::keep_alive<1,2>(),
+      .def(py::init<Action,Action>(),py::keep_alive<1,2>(),
            py::arg("left"),py::arg("right"),
            "Two alternatives: left() first, then right() (e.g. x == v, then x != v).")
-      .def(py::init<std::vector<std::function<void(void)>>>(),py::arg("alternatives"),
+      .def(py::init<std::vector<Action>>(),py::arg("alternatives"),
            "Any number of alternatives, tried in the order of the list.");
 
    py::class_<AVar,AVar::Ptr>(m,"AVar","Base class of the solver's variables (VarInt, VarBool).");
@@ -148,7 +180,7 @@ has no decision left: the node is a solution.)doc")
       .def("post",[](Constraint& c) { guard([&] { c.post(); });},
            "Initialize the constraint and propagate it. Called by CPSolver.post; rarely called directly.")
       .def("propagate",[](Constraint& c) { guard([&] { c.propagate(); });},
-           "Run the constraint's propagator once. May raise RuntimeError('FAIL').")
+           "Run the constraint's propagator once. May raise Failure.")
       .def("setSchedule",&Constraint::setScheduled,py::arg("scheduled"),
            "Mark the constraint as being (or not) in the propagation queue. Internal to the solver.")
       .def("isScheduled",&Constraint::isScheduled,"True when the constraint is in the propagation queue.")
@@ -167,7 +199,7 @@ has no decision left: the node is a solution.)doc")
    py::class_<Objective,Objective::Ptr>(m,"Objective","What to optimize, from minimize(x) or maximize(x); pass it to DFSearch.optimize.")
       .def("tighten",[](Objective& o) { guard([&] { o.tighten(); });},
            "Record the current value as the incumbent, then fail so that the search looks for a better one. "
-           "Called by the search at each solution; it always raises RuntimeError('FAIL').")
+           "Called by the search at each solution; it always raises Failure.")
       .def("value",&Objective::value,"The objective variable's min when minimizing, its max when maximizing.");
 
    py::class_<var<int>,AVar,var<int>::Ptr>(m,"VarInt",R"doc(An integer variable (from makeIntVar, intVarArray, or an expression).
@@ -182,15 +214,15 @@ at once and return None, which cp.post accepts (cp.post(x >= 1) reads like the r
       .def_property_readonly("isBound",&var<int>::isBound,"True when the domain has a single value.")
       .def("contains",&var<int>::contains,py::arg("v"),"True when v is in the domain.")
       .def("assign",[](var<int>& x,int v)          { guard([&] { x.assign(v); });},py::arg("v"),
-           "Reduce the domain to {v} and propagate. Raises RuntimeError('FAIL') if v is not in it.")
+           "Reduce the domain to {v} and propagate. Raises Failure if v is not in it.")
       .def("remove",[](var<int>& x,int v)          { guard([&] { x.remove(v); });},py::arg("v"),
-           "Remove v from the domain and propagate. Raises RuntimeError('FAIL') if the domain empties.")
+           "Remove v from the domain and propagate. Raises Failure if the domain empties.")
       .def("removeBelow",[](var<int>& x,int v)     { guard([&] { x.removeBelow(v); });},py::arg("v"),
-           "Remove every value below v and propagate. Raises RuntimeError('FAIL') if the domain empties.")
+           "Remove every value below v and propagate. Raises Failure if the domain empties.")
       .def("removeAbove",[](var<int>& x,int v)     { guard([&] { x.removeAbove(v); });},py::arg("v"),
-           "Remove every value above v and propagate. Raises RuntimeError('FAIL') if the domain empties.")
+           "Remove every value above v and propagate. Raises Failure if the domain empties.")
       .def("updateBounds",[](var<int>& x,int l,int u) { guard([&] { x.updateBounds(l,u); });},py::arg("lo"),py::arg("hi"),
-           "Restrict the domain to lo..hi and propagate. Raises RuntimeError('FAIL') if the domain empties.")
+           "Restrict the domain to lo..hi and propagate. Raises Failure if the domain empties.")
       .def("__neg__",[](const var<int>::Ptr& s)        { return Factory::operator-(s);},py::is_operator())
       .def("__mul__",[](const var<int>::Ptr& s,int a)  { return Factory::operator*(s,a);},py::arg("a"),py::is_operator())
       .def("__rmul__",[](const var<int>::Ptr& s,int a) { return Factory::operator*(s,a);},py::arg("a"),py::is_operator())
@@ -223,7 +255,7 @@ view equal to c when b is true, 0 otherwise; b1 * b2 is a fresh Boolean, b1 and 
       .def("isTrue",&var<bool>::isTrue,"True when the variable is bound to true.")
       .def("isFalse",&var<bool>::isFalse,"True when the variable is bound to false.")
       .def("assign",[](var<bool>& b,bool v) { guard([&] { b.assign(v); });},py::arg("v"),
-           "Bind the variable to v and propagate. Raises RuntimeError('FAIL') if v is not possible.")
+           "Bind the variable to v and propagate. Raises Failure if v is not possible.")
       // b == c / b != c with a Boolean constant: constraints to post (no propagation yet).
       .def("__eq__",[](const var<bool>::Ptr& x,bool c) { return Factory::operator==(x,c);},py::arg("c"),py::is_operator())
       .def("__ne__",[](const var<bool>::Ptr& x,bool c) { return Factory::operator!=(x,c);},py::arg("c"),py::is_operator())
@@ -269,8 +301,8 @@ disjunction fails. Example, m = max(x, y)::
       // CDisjunction::clause's TRYFAIL, which no C++ exception may cross (with longjmp it
       // would leave the failure handler pointing at a dead frame). So any exception from
       // body becomes failNow() again, once out of the catch: the clause is dead from the
-      // start (a half-stated clause never takes part). A solver failure (RuntimeError
-      // "FAIL") ends there; any other Python error is then rethrown after clause().
+      // start (a half-stated clause never takes part). A solver failure (Failure) ends
+      // there; any other Python error is then rethrown after clause().
       .def("clause",[](CDisjunction& cd,std::function<void(CDisjunction::Clause&)> body) {
          std::exception_ptr error;
          cd.clause([&](CDisjunction::Clause& c) {
@@ -279,7 +311,7 @@ disjunction fails. Example, m = max(x, y)::
                body(c);
             } catch (py::error_already_set& e) {
                failed = true;
-               if (!(e.matches(PyExc_RuntimeError) && py::str(e.value()).cast<std::string>() == "FAIL"))
+               if (!e.matches(failureType.get_stored()))
                   error = std::current_exception();
             } catch (...) {
                failed = true;
@@ -305,19 +337,19 @@ before posting the disjunction.)doc")
 
    py::class_<CPSolver,CPSolver::Ptr>(m,"CPSolver","A solver: it owns the variables and constraints of a model (create it with makeSolver).")
       .def("fixpoint",[](CPSolver& cp) { guard([&] { cp.fixpoint(); });},
-           "Propagate every scheduled constraint until nothing changes. Raises RuntimeError('FAIL') on failure.")
+           "Propagate every scheduled constraint until nothing changes. Raises Failure on failure.")
       .def("post",static_cast<void (*)(CPSolver::Ptr,Constraint::Ptr,bool)>([](CPSolver::Ptr cp,Constraint::Ptr c,bool enforceFixPoint) {
          guard([&] { cp->post(c,enforceFixPoint); });
               }),
          py::arg("c"),
          py::arg("enforceFixPoint")=true,
-         "Post the constraint c and, unless enforceFixPoint is False, propagate. Raises RuntimeError('FAIL') on failure. Posting None does nothing.")
+         "Post the constraint c and, unless enforceFixPoint is False, propagate. Raises Failure on failure. Posting None does nothing.")
       .def("post",static_cast<void(*)(CPSolver::Ptr,ConstraintDesc::Ptr,bool)>([](CPSolver::Ptr cp,ConstraintDesc::Ptr c,bool enforceFixPoint) {
          guard([&] { cp->post(c,enforceFixPoint); });
               }),
          py::arg("c"),
          py::arg("enforceFixPoint")=true,
-         "Post the constraint description c (e.g. x == 3) and, unless enforceFixPoint is False, propagate. Raises RuntimeError('FAIL') on failure.")
+         "Post the constraint description c (e.g. x == 3) and, unless enforceFixPoint is False, propagate. Raises Failure on failure.")
       .def("__repr__",[](const CPSolver& s) {
                          std::ostringstream str;
                          str << s;
@@ -383,9 +415,9 @@ A limit, where accepted, is a function limit(stats) -> bool, called with the
 search's SearchStatistics: the search stops once it returns True.)doc")
       .def(py::init<CPSolver::Ptr,std::function<Branches(void)>>(),py::arg("cp"),py::arg("branching"),
            "A search of cp: at each node, branching() gives the alternatives (empty Branches: a solution).")
-      .def("onSolution",&DFSearch::onSolution<std::function<void(void)>>,py::arg("callback"),
+      .def("onSolution",&DFSearch::onSolution<Action>,py::arg("callback"),
            "Call callback() at every solution (the variables are bound then). Several callbacks may be added.")
-      .def("onFailure",&DFSearch::onFailure<std::function<void(void)>>,py::arg("callback"),
+      .def("onFailure",&DFSearch::onFailure<Action>,py::arg("callback"),
            "Call callback() at every failure.")
       .def("solve",py::overload_cast<>(&DFSearch::solve),"Explore the whole tree; return the SearchStatistics.")
       .def("solve",py::overload_cast<std::function<bool(const SearchStatistics&)>>(&DFSearch::solve),py::arg("limit"),
@@ -445,11 +477,11 @@ search's SearchStatistics: the search stops once it returns True.)doc")
    m.def("inside",[](var<int>::Ptr x,std::set<int> S) {
       guard([&] { Factory::inside(x,S); });
       return Constraint::Ptr();
-   },py::arg("x"),py::arg("S"),"Restrict x to the values in S, at once (returns None). May raise RuntimeError('FAIL').");
+   },py::arg("x"),py::arg("S"),"Restrict x to the values in S, at once (returns None). May raise Failure.");
    m.def("outside",[](var<int>::Ptr x,std::set<int> S) {
       guard([&] { Factory::outside(x,S); });
       return Constraint::Ptr();
-   },py::arg("x"),py::arg("S"),"Remove the values in S from x, at once (returns None). May raise RuntimeError('FAIL').");
+   },py::arg("x"),py::arg("S"),"Remove the values in S from x, at once (returns None). May raise Failure.");
    // The reifications post their constraint at once, hence guard.
    m.def("isEqual",[](var<int>::Ptr x,var<int>::Ptr y) { return guard([&] { return Factory::isEqual(x,y);});},py::arg("x"),py::arg("y"),
          "A fresh Boolean b with b <=> (x == y); its constraint is posted at once.");
@@ -684,14 +716,13 @@ https://doi.org/10.1287/opre.5.2.266)doc");
    // raised in one (e.g. by cp.post in freeze) is a failure for the search, as dfs
    // treats any exception thrown by an alternative as a failure.
    using Body = std::function<Branches(void)>;
-   using VFun = std::function<void(void)>;
    m.def("limitFailures",[](CPSolver::Ptr cp,int n,Body body) { return limitFailures(cp,n,std::move(body));},
          py::arg("cp"),py::arg("n"),py::arg("body"),
          "The branching body, abandoned once its subtree has met n failures; re-entering it starts a new count.");
    m.def("limitTime",[](CPSolver::Ptr cp,double seconds,Body body) { return limitTime(cp,seconds,std::move(body));},
          py::arg("cp"),py::arg("seconds"),py::arg("body"),
          "The branching body, abandoned once its subtree has run for that many seconds.");
-   m.def("repeat",[](CPSolver::Ptr cp,Body body,VFun onRepeat,std::function<bool(void)> until) {
+   m.def("repeat",[](CPSolver::Ptr cp,Body body,Action onRepeat,std::function<bool(void)> until) {
       if (until)
          return repeat(cp,std::move(body),std::move(onRepeat),std::move(until));
       return repeat(cp,std::move(body),std::move(onRepeat));
@@ -701,7 +732,7 @@ https://doi.org/10.1287/opre.5.2.266)doc");
 onRepeat() runs before every run but the first (it may post constraints; if that
 fails, the next run starts). The series stops once until() returns True (never, if
 None) or an enclosing limit fires. Wrap body in limitFailures to bound each run.)doc");
-   m.def("lns",[](CPSolver::Ptr cp,VFun capture,VFun freeze,Body search,Limit iterationLimit,int maxStall) {
+   m.def("lns",[](CPSolver::Ptr cp,Action capture,Action freeze,Body search,Limit iterationLimit,int maxStall) {
       return lns(cp,std::move(capture),std::move(freeze),std::move(search),std::move(iterationLimit),maxStall);
    },py::arg("cp"),py::arg("capture"),py::arg("freeze"),py::arg("search"),
      py::arg("iterationLimit") = py::none(),py::arg("maxStall") = 0,

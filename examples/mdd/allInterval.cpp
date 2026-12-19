@@ -21,7 +21,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "mdd/mdd.hpp"
 #include "mdd/mddrelax.hpp"
 #include "mdd/mddConstraints.hpp"
@@ -224,8 +224,6 @@ int main(int argc,char* argv[])
    cout << stat << endl;
    extern int iterMDD;
    extern int splitCS,pruneCS,potEXEC;
-   extern int nbCONSCall,nbCONSFail;
-   extern int nbAECall,nbAEFail;
 
    std::cout << "Time : " << RuntimeMonitor::milli(start,end) << '\n';
    std::cout << "I/C  : " << (double)iterMDD/stat.numberOfNodes() << '\n';

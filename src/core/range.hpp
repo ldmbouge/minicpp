@@ -88,7 +88,7 @@ public:
    /**
     * @brief The value type of the range.
     */
-   typedef T value_type;
+   using value_type = T;
    
    /**
     * @brief Constructs a Range object.

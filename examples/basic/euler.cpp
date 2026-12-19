@@ -19,7 +19,7 @@
 #include "core/solver.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 
 // objcp's knightMoves, on 1-based squares: the targets of a knight on square
 // i (column i % 8, with 0 for the last column). Targets off the board (< 1 or

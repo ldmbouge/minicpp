@@ -29,7 +29,7 @@
 #include "core/trailable.hpp"
 #include "core/intvar.hpp"
 #include "core/constraint.hpp"
-#include "core/search.hpp"
+#include "search/search.hpp"
 #include "mdd/mddrelax.hpp"
 #include "util/RuntimeMonitor.hpp"
 #include "mdd/mddConstraints.hpp"
@@ -497,7 +497,7 @@ int main(int argc,char* argv[])
       std::cout << in << std::endl;
       CPSolver::Ptr cp  = Factory::makeSolver();
       buildModel(cp,in,mode,width,variableSearchHeuristic,valueSearchHeuristic);
-   } catch (std::exception e) {
+   } catch (std::exception& e) {
       std::cerr << "Unable to find the file" << std::endl;
    }
 

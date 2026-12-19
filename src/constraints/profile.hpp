@@ -52,7 +52,7 @@ private:
    std::vector<Point>     _point;     ///< sweep events (working memory of build)
    std::size_t            _psz;       ///< the number of rectangles in the profile
 public:
-   typedef handle_ptr<Profile> Ptr;  
+   using Ptr = handle_ptr<Profile>;
    /** An empty profile, to be filled by build(). */
    Profile() : _psz(0) {}
    /**

@@ -314,18 +314,18 @@ enum RelaxWith { External, MinFun,MaxFun};
 struct MDDPack;
 class MDDState;
 class MDDNode;
-typedef std::function<bool(const MDDPack&)> NodeFun;
-typedef std::function<bool(const MDDPack&,const MDDPack&,const var<int>::Ptr&,int)> ArcFun;
-typedef std::function<void(const MDDPack&)> FixFun;
-typedef std::function<void(MDDState&,const MDDPack&)> UpdateFun;
-typedef std::function<void(MDDState&,const MDDPack&,const var<int>::Ptr&,const MDDIntSet&)> lambdaTrans;
-typedef std::function<void(MDDState&,const MDDState&,const MDDState&)> lambdaRelax;
-typedef std::function<double(const MDDState&,const MDDState&)> lambdaSim;
-typedef std::function<double(const MDDNode&)> SplitFun;
-typedef std::function<double(const MDDState&, void*, int)> CandidateFun;
-typedef std::function<int(const MDDState&,const MDDState&)> EquivalenceValueFun;
-//typedef std::function<int*(TVec<MDDNode*>*)> ValueScoreFun;
-typedef std::function<int(TVec<MDDNode*>*)> BestValueFun;
+using NodeFun = std::function<bool(const MDDPack&)>;
+using ArcFun = std::function<bool(const MDDPack&,const MDDPack&,const var<int>::Ptr&,int)>;
+using FixFun = std::function<void(const MDDPack&)>;
+using UpdateFun = std::function<void(MDDState&,const MDDPack&)>;
+using lambdaTrans = std::function<void(MDDState&,const MDDPack&,const var<int>::Ptr&,const MDDIntSet&)>;
+using lambdaRelax = std::function<void(MDDState&,const MDDState&,const MDDState&)>;
+using lambdaSim = std::function<double(const MDDState&,const MDDState&)>;
+using SplitFun = std::function<double(const MDDNode&)>;
+using CandidateFun = std::function<double(const MDDState&, void*, int)>;
+using EquivalenceValueFun = std::function<int(const MDDState&,const MDDState&)>;
+//using ValueScoreFun = std::function<int*(TVec<MDDNode*>*)>;
+using BestValueFun = std::function<int(TVec<MDDNode*>*)>;
 class MDDStateSpec;
 
 /**
@@ -366,7 +366,7 @@ class MDDCstrDesc {
    std::vector<int> _uid; // update ids
    std::vector<int> _sid; // similarity ids
 public:
-   typedef handle_ptr<MDDCstrDesc> Ptr;
+   using Ptr = handle_ptr<MDDCstrDesc>;
    template <class Vec> MDDCstrDesc(const Vec& vars, const char* name)
       : _vars(vars.size(),Factory::alloci(vars[0]->getStore())),
         _vset(vars),
@@ -599,7 +599,7 @@ protected:
    virtual size_t storageSize() const = 0;  // given in _bits_
    virtual size_t setOffset(size_t bitOffset) = 0;
 public:
-   typedef handle_ptr<MDDProperty> Ptr;
+   using Ptr = handle_ptr<MDDProperty>;
    MDDProperty(const MDDProperty& p)
       : _id(p._id),_ofs(p._ofs),_bsz(p._bsz),_dir(p._dir),_rw(p._rw),_tid(p._tid),_rid(p._rid) {}
    MDDProperty(MDDProperty&& p)
@@ -678,7 +678,7 @@ class MDDPInt :public MDDProperty {
       return bitOffset + storageSize();
    }
 public:
-   typedef handle_ptr<MDDPInt> Ptr;
+   using Ptr = handle_ptr<MDDPInt>;
    MDDPInt(int id,unsigned int ofs,int init,int max,enum RelaxWith rw)
       : MDDProperty(id,ofs,4,rw),_init(init),_max(max) {}
    void init(char* buf) const noexcept override      { *reinterpret_cast<int*>(buf+_ofs) = _init;}
@@ -727,7 +727,7 @@ class MDDPBit :public MDDProperty {
       return bitOffset + storageSize();
    }
 public:
-   typedef handle_ptr<MDDPBit> Ptr;
+   using Ptr = handle_ptr<MDDPBit>;
    MDDPBit(int id,unsigned int ofs,int init,enum RelaxWith rw)
       : MDDProperty(id,ofs,1,rw),_init(init) {}
    void init(char* buf) const  noexcept override     {
@@ -789,7 +789,7 @@ class MDDPByte :public MDDProperty {
       return bitOffset + storageSize();
    }
 public:
-   typedef handle_ptr<MDDPByte> Ptr;
+   using Ptr = handle_ptr<MDDPByte>;
    MDDPByte(int id,unsigned int ofs,char init,char max,enum RelaxWith rw)
       : MDDProperty(id,ofs,1,rw),_init(init),_max(max) {}
    void init(char* buf) const  noexcept override     { buf[_ofs] = _init;}
@@ -840,7 +840,7 @@ class MDDPBitSequence : public MDDProperty {
       return (_ofs << 3) + storageSize();
    }
  public:
-   typedef handle_ptr<MDDPBitSequence> Ptr;
+   using Ptr = handle_ptr<MDDPBitSequence>;
    MDDPBitSequence(int id,unsigned int ofs,int nbbits,unsigned char init,enum RelaxWith rw) // init = 0 | 1
       : MDDProperty(id,ofs,8 * ((nbbits % 64) ? nbbits/64 + 1 : nbbits/64),rw),_nbBits(nbbits),_init(init)
    {}   
@@ -920,7 +920,7 @@ class MDDPSWindow : public MDDProperty {
       return bitOffset + storageSize();
    }
 public:
-   typedef handle_ptr<MDDPSWindow<ET>> Ptr;
+   using Ptr = handle_ptr<MDDPSWindow<ET>>;
    MDDPSWindow(int id,unsigned int ofs,int len,ET eInit,ET fInit,enum RelaxWith rw)
       : MDDProperty(id,ofs,len * sizeof(ET),rw),_eltInit(eInit),_fstInit(fInit),_len(len) {}
    void init(char* buf) const noexcept override {
@@ -1093,7 +1093,7 @@ template <typename Prop> class MDDPropValue {};
 
 template <> class MDDPropValue<MDDPBitSequence> {
    MDDBSValue         _lhs;
-   MDDPropValue<MDDPBitSequence>(MDDPBitSequence::Ptr p,char* mem) : _lhs(p->getBS(mem)) {}
+   MDDPropValue(MDDPBitSequence::Ptr p,char* mem) : _lhs(p->getBS(mem)) {}
 public:
    MDDPropValue<MDDPBitSequence>& operator=(const MDDPropValue<MDDPBitSequence>& v) noexcept {
       _lhs = v._lhs; // this invokes the assignment operator on MDDBSValue that copies the bits to the destination
@@ -1147,7 +1147,7 @@ public:
 template <> class MDDPropValue<MDDPInt> {
    MDDPInt::Ptr  _p;
    char*       _mem;
-   MDDPropValue<MDDPInt>(MDDPInt::Ptr p,char* mem): _p(p),_mem(mem) {}
+   MDDPropValue(MDDPInt::Ptr p,char* mem): _p(p),_mem(mem) {}
 public:
    /**
     * @brief Assignment operator to write the value held in another property into this location.
@@ -1176,7 +1176,7 @@ public:
 template <> class MDDPropValue<MDDPByte> {
    MDDPByte::Ptr  _p;
    char*        _mem;
-   MDDPropValue<MDDPByte>(MDDPByte::Ptr p,char* mem): _p(p),_mem(mem) {}
+   MDDPropValue(MDDPByte::Ptr p,char* mem): _p(p),_mem(mem) {}
 public:
    MDDPropValue<MDDPByte>& operator=(const MDDPropValue<MDDPByte>& v) noexcept { _p->setInt(_mem,v);return *this;}
    MDDPropValue<MDDPByte>& operator=(const char v) noexcept { _p->setByte(_mem,v);return *this;}
@@ -1189,7 +1189,7 @@ public:
 
 template <> class MDDPropValue<MDDPSWindow<short>> {
    MDDSWin<short>         _lhs;
-   MDDPropValue<MDDPSWindow<short>>(MDDPSWindow<short>::Ptr p,char* mem)
+   MDDPropValue(MDDPSWindow<short>::Ptr p,char* mem)
       : _lhs(p->getSW<short>(mem)) {}
 public:
    MDDPropValue<MDDPSWindow<short>>& operator=(const MDDPropValue<MDDPSWindow<short>>& v) noexcept {

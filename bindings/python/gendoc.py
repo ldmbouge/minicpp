@@ -114,6 +114,13 @@ def ownBases(cls):
     return [b.__name__ for b in cls.__bases__ if b.__module__ == 'minicpp']
 
 
+def stubBases(cls):
+    # The bases a stub declares: the module's own, and Python's built-in ones
+    # (minicpp.Failure is a RuntimeError); not pybind11's internal base, nor object.
+    return [b.__name__ for b in cls.__bases__
+            if b.__module__ == 'minicpp' or (b.__module__ == 'builtins' and b is not object)]
+
+
 # ---------------------------------------------------------------------------------------- stubs
 
 def pyiType(t):
@@ -186,7 +193,7 @@ def genPyi():
     out += (minicpp.__doc__ or '').replace('\\', '\\\\').splitlines()
     out += ['"""', 'import collections.abc', 'import typing', '']
     for name, cls in classes:
-        bases = ownBases(cls)
+        bases = stubBases(cls)
         out.append(f'class {name}({", ".join(bases)}):' if bases else f'class {name}:')
         out.extend(pyiDoc(cls.__doc__, '    '))
         for mname, kind, member in members(cls):
@@ -342,7 +349,7 @@ def rstClass(name, cls):
 PAGES = [
     ('solver', 'Solver and variables', 'Create a solver, its variables and arrays of variables.',
      [('Functions', ['makeSolver', 'makeIntVar', 'makeBoolVar', 'intVarArray', 'boolVarArray'])],
-     ['CPSolver', 'AVar', 'VarInt', 'VarBool', 'VecIntVar', 'VecBoolVar']),
+     ['CPSolver', 'AVar', 'VarInt', 'VarBool', 'VecIntVar', 'VecBoolVar', 'Failure']),
     ('arithmetic', 'Arithmetic and linear constraints',
      'Equalities, sums and domain restrictions, and the constraint objects they return.',
      [('Functions', ['equal', 'notEqual', 'equalAbsDiff', 'sum', 'inside', 'outside'])],
