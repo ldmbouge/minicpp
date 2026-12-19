@@ -137,3 +137,20 @@ kernel void energeticReasoning(constant Params& params      [[buffer(0)]],
         }
     }
 }
+
+// The GPU loop (MINICPP_METAL_LOOP=1; cumulative_metal.mm, metal-latency/NOTES.md): the GPU runs,
+// on each go, energeticReasoning on the buffers of the constraint the CPU set, then loopDone. Keep in sync with cumulative_metal.mm
+struct LoopControl {
+    atomic_uint go;     // written by the CPU: the parity of the launch to run
+    atomic_uint stop;   // written by the CPU: ends the loop
+    atomic_uint ticket; // written by the CPU: the number of the launch
+    atomic_uint done;   // the last launch completed
+};
+
+// Reports the launch completed.
+kernel void loopDone(device LoopControl& control [[buffer(0)]],
+                     uint idx                    [[thread_position_in_grid]])
+{
+    if (idx == 0)
+        atomic_store_explicit(&control.done, atomic_load_explicit(&control.ticket, memory_order_relaxed), memory_order_relaxed);
+}

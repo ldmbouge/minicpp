@@ -1,0 +1,1166 @@
+diff --git a/src/constraints/cumulative_metal.hpp b/src/constraints/cumulative_metal.hpp
+index 436d24b..995714a 100644
+--- a/src/constraints/cumulative_metal.hpp
++++ b/src/constraints/cumulative_metal.hpp
+@@ -40,12 +40,15 @@ private:
+     int const _c;
+     std::vector<int> _loads; // activities that use the resource: the only ones it can filter
+     std::unique_ptr<Buffers> _buffers;
++    long _verifyLaunches = 0; // MINICPP_METAL_VERIFY: launches checked so far
+ 
+     static Statistics _stats;
+     static long _cpuThreshold;
+ 
+     int loadActivities();
+     void runOnGPU(int nbChanged);
++    void runPresubmitted(int nbChanged);
++    void runLooped(int nbChanged);
+     void runOnCPU(int nbChanged);
+ 
+ public:
+diff --git a/src/constraints/cumulative_metal.metal b/src/constraints/cumulative_metal.metal
+index f4ce7ba..4fea76c 100644
+--- a/src/constraints/cumulative_metal.metal
++++ b/src/constraints/cumulative_metal.metal
+@@ -40,19 +40,14 @@ static void add(thread int2* intervals, thread int& nbIntervals, int2 interval)
+     }
+ }
+ 
+-// One thread per pair: computes its relevant intervals, and checks each of them.
++// The pair idx: computes its relevant intervals, and checks each of them.
+ // Merges calcRiKernel and updateSiKernel of cumulative_gpu.cu: there is no vector of intervals
+ // to fill, hence no barrier between two kernels.
+ // acts has all the activities, loads only the ones that use the resource (p > 0 and h > 0): the
+ // others define intervals, but have no energy and are never filtered. newMin and newMax are
+ // indexed like loads.
+-kernel void energeticReasoning(constant Params& params      [[buffer(0)]],
+-                               device Activity const* acts  [[buffer(1)]],
+-                               device Activity const* loads [[buffer(2)]],
+-                               device atomic_int* newMin    [[buffer(3)]],
+-                               device atomic_int* newMax    [[buffer(4)]],
+-                               device atomic_int* fail      [[buffer(5)]],
+-                               uint idx                     [[thread_position_in_grid]])
++static void checkPair(Params params, device Activity const* acts, device Activity const* loads,
++                      device atomic_int* newMin, device atomic_int* newMax, device atomic_int* fail, uint idx)
+ {
+     int const c = params.c;
+     int const nbLoads = params.nbLoads;
+@@ -137,3 +132,121 @@ kernel void energeticReasoning(constant Params& params      [[buffer(0)]],
+         }
+     }
+ }
++
++// One thread per pair.
++kernel void energeticReasoning(constant Params& params      [[buffer(0)]],
++                               device Activity const* acts  [[buffer(1)]],
++                               device Activity const* loads [[buffer(2)]],
++                               device atomic_int* newMin    [[buffer(3)]],
++                               device atomic_int* newMax    [[buffer(4)]],
++                               device atomic_int* fail      [[buffer(5)]],
++                               uint idx                     [[thread_position_in_grid]])
++{
++    checkPair(params, acts, loads, newMin, newMax, fail, idx);
++}
++
++// The pre-submitted launch (the default; not with MINICPP_METAL_PRESUBMIT=0): encoded before the
++// constraint and the number of pairs are known, it finds both here. Keep in sync with
++// cumulative_metal.mm
++struct Launch {
++    device Activity const* acts;
++    device Activity const* loads;
++    device atomic_int* newMin;
++    device atomic_int* newMax;
++    device atomic_int* fail;
++    Params params;
++    uint nbThreads; // the grid is rounded up to whole threadgroups
++};
++
++// The index from the threadgroup, not thread_position_in_grid: a kernel that uses only the latter
++// lets Metal choose the threadgroup size of an indirect dispatch, which it does with a helper
++// dispatch before it, an extra step in each pass of the GPU loop.
++template <typename L>
++static void launchPair(L launch, uint group, uint size, uint lane)
++{
++    uint const idx = group * size + lane;
++    if (idx >= launch.nbThreads)
++        return;
++    checkPair(launch.params, launch.acts, launch.loads, launch.newMin, launch.newMax, launch.fail, idx);
++}
++
++kernel void energeticReasoningLaunch(constant Launch& launch [[buffer(0)]],
++                                     uint group              [[threadgroup_position_in_grid]],
++                                     uint size               [[threads_per_threadgroup]],
++                                     uint lane               [[thread_index_in_threadgroup]])
++{
++    launchPair(launch, group, size, lane);
++}
++
++// The same, for the pass chain (MINICPP_METAL_CHAIN=1), whose argument table has the loop's
++// control and indirect buffers first.
++kernel void energeticReasoningChain(device Launch const& launch [[buffer(2)]],
++                                    uint group              [[threadgroup_position_in_grid]],
++                                    uint size               [[threads_per_threadgroup]],
++                                    uint lane               [[thread_index_in_threadgroup]])
++{
++    launchPair(launch, group, size, lane);
++}
++
++// The self-relaunching loop (MINICPP_METAL_LOOP=1, see cumulative_metal.mm): the GPU runs loopCheck,
++// energeticReasoningLaunch sized by loopCheck, loopDone and loopDelay, again and again. The pass chain
++// (MINICPP_METAL_CHAIN=1) runs loopCheck, energeticReasoningChain and loopDone in passes queued in
++// advance. Keep in sync with cumulative_metal.mm
++struct LoopControl {
++    atomic_uint go;     // written by the CPU: the number of the launch to run
++    atomic_uint groups; // written by the CPU: its threadgroups
++    atomic_uint taken;  // the last launch started
++    atomic_uint done;   // the last launch completed
++    atomic_uint passes; // the passes of the loop so far
++    atomic_uint busy;   // whether this pass runs a launch
++    atomic_uint delay;  // written by the CPU: the steps of loopDelay in a pass without a launch
++    atomic_uint sink;   // never written: keeps loopDelay's steps
++};
++
++// Sizes the next dispatch: the launch's threadgroups on a new go, none otherwise.
++// Dispatched with 31 threads, by which the CPU recognizes the loop in Metal's stream.
++kernel void loopCheck(device LoopControl& control [[buffer(0)]],
++                      device uint* groups         [[buffer(1)]],
++                      uint idx                    [[thread_position_in_grid]])
++{
++    if (idx != 0)
++        return;
++    atomic_fetch_add_explicit(&control.passes, 1, memory_order_relaxed);
++    uint const go = atomic_load_explicit(&control.go, memory_order_relaxed);
++    bool const busy = go != atomic_load_explicit(&control.taken, memory_order_relaxed);
++    atomic_store_explicit(&control.busy, busy ? 1 : 0, memory_order_relaxed);
++    if (busy) {
++        groups[0] = atomic_load_explicit(&control.groups, memory_order_relaxed);
++        atomic_store_explicit(&control.taken, go, memory_order_relaxed);
++    } else {
++        groups[0] = 0;
++    }
++    groups[1] = 1;
++    groups[2] = 1;
++}
++
++// Reports the launch completed. Dispatched with 30 threads.
++kernel void loopDone(device LoopControl& control [[buffer(0)]],
++                     uint idx                    [[thread_position_in_grid]],
++                     uint nbThreads              [[threads_per_grid]])
++{
++    if (idx == 0 && nbThreads == 30)
++        atomic_store_explicit(&control.done, atomic_load_explicit(&control.taken, memory_order_relaxed), memory_order_relaxed);
++}
++
++// Slows the loop down when it has nothing to do: one thread, `delay` dependent steps (there is no
++// sleep in Metal). Dispatched with 28 threads; a last dispatch of 29 threads, which does nothing, is
++// where the CPU puts the jump back to loopCheck.
++kernel void loopDelay(device LoopControl& control [[buffer(0)]],
++                      uint idx                    [[thread_position_in_grid]],
++                      uint nbThreads              [[threads_per_grid]])
++{
++    if (idx != 0 || nbThreads != 28 || atomic_load_explicit(&control.busy, memory_order_relaxed) != 0)
++        return;
++    uint const steps = atomic_load_explicit(&control.delay, memory_order_relaxed);
++    uint x = steps;
++    for (uint k = 0; k < steps; k += 1)
++        x = x * 1664525u + 1013904223u;
++    if (x == 0x9e3779b9u && steps == 0xffffffffu)
++        atomic_store_explicit(&control.sink, x, memory_order_relaxed);
++}
+diff --git a/src/constraints/cumulative_metal.mm b/src/constraints/cumulative_metal.mm
+index aa185e4..2db5161 100644
+--- a/src/constraints/cumulative_metal.mm
++++ b/src/constraints/cumulative_metal.mm
+@@ -1,10 +1,19 @@
+ #import <Metal/Metal.h>
+ 
++#include <algorithm>
+ #include <atomic>
++#include <thread>
+ #include <chrono>
++#include <condition_variable>
++#include <mutex>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <mach/mach.h>
++#include <mach/mach_time.h>
++#include <mach/mach_vm.h>
++#include <vector>
++static double hostSeconds() { static mach_timebase_info_data_t tb = [] { mach_timebase_info_data_t t; mach_timebase_info(&t); return t; }(); return double(mach_absolute_time()) * tb.numer / tb.denom * 1e-9; }
+ #include "constraints/cumulative_metal.hpp"
+ #include "cumulative_metal_source.hpp" // generated from cumulative_metal.metal by src/CMakeLists.txt
+ 
+@@ -17,8 +26,134 @@
+         int nbLoads;
+     };
+ 
++    // GPU addresses of a constraint's buffers, for the pre-submitted launch
++    struct Launch {
++        uint64_t acts;
++        uint64_t loads;
++        uint64_t newMin;
++        uint64_t newMax;
++        uint64_t fail;
++        Params params;
++        uint32_t nbThreads;
++    };
++
++    // The self-relaunching loop's mailbox
++    struct LoopControl {
++        std::atomic<uint32_t> go;
++        std::atomic<uint32_t> groups;
++        std::atomic<uint32_t> taken;
++        std::atomic<uint32_t> done;
++        std::atomic<uint32_t> passes;
++        std::atomic<uint32_t> busy;
++        std::atomic<uint32_t> delay;
++        std::atomic<uint32_t> sink;
++    };
++
+     using Activity = Cumulative::Activity;
+ 
++    // Calls f(base, tag, words, nbWords) on a copy of each readable region of this process of at most
++    // 64 MB whose tag passes keep, until f returns true.
++    template <typename Keep, typename F>
++    void forEachRegion(Keep keep, F f)
++    {
++        mach_vm_address_t address = 0;
++        std::vector<uint64_t> copy;
++        for (;;) {
++            mach_vm_size_t size = 0;
++            vm_region_extended_info_data_t info;
++            mach_msg_type_number_t count = VM_REGION_EXTENDED_INFO_COUNT;
++            mach_port_t object;
++            if (mach_vm_region(mach_task_self(), &address, &size, VM_REGION_EXTENDED_INFO, (vm_region_info_t)&info, &count, &object) != KERN_SUCCESS)
++                return;
++            if ((info.protection & VM_PROT_READ) and size <= (64ull << 20) and keep(info.user_tag)) {
++                copy.resize(size / 8);
++                mach_vm_size_t got = 0;
++                if (mach_vm_read_overwrite(mach_task_self(), address, size, (mach_vm_address_t)copy.data(), &got) == KERN_SUCCESS
++                    and f(address, copy.data(), got / 8))
++                    return;
++            }
++            address += size;
++        }
++    }
++
++    // Turns the compute stream Metal wrote for the loop's encoder into a loop, before its commit. The
++    // stream, in a 32 KB segment of this process's memory (tag 100), has per dispatch: a first word,
++    // 01000040 or so (launch), the pipeline, 40000001, the grid in threads (x, y, z) or, for an
++    // indirect dispatch, the address of its arguments (high, low), the threadgroup size (x, y, z), and
++    // 60000160 (barrier). The barriers after loopCheck, the work and loopDone become 60000170, which
++    // also writes the GPU caches back to memory, so that each step sees what the step before wrote and
++    // the CPU sees the results; the 29-thread dispatch's first two words become a jump back to the
++    // start (20000000 | address >> 32, address & 0xffffffff), the segment's GPU address coming from
++    // the driver's record of it (CPU address, 0x8000, 0x8000, flags, GPU address, 0x8000). Measured on
++    // an M4 with macOS 27.2 (metal-latency/NOTES.md); returns the jump's first word, or nullptr if the
++    // stream is not as expected (and says why).
++    uint32_t* makeLoop(uint64_t indirectAddress)
++    {
++        auto const fail = [](char const* why, uint32_t const* words) -> uint32_t* {
++            fprintf(stderr, "CumulativeMetal: %s", why);
++            for (int i = 0; words != nullptr and i < 48; i += 1)
++                fprintf(stderr, " %08x", words[i]);
++            fprintf(stderr, "\n");
++            return nullptr;
++        };
++        uint32_t* stream = nullptr;
++        forEachRegion([](unsigned tag) { return tag == 100; }, [&](uint64_t base, uint64_t const* copy, size_t n) {
++            uint32_t const* w = reinterpret_cast<uint32_t const*>(copy);
++            if (n >= 64 and w[3] == 0x40000001 and w[4] == 31 and w[5] == 1 and w[6] == 1 and w[7] == 31 and w[8] == 1 and w[9] == 1 and w[10] == 0x60000160) {
++                stream = reinterpret_cast<uint32_t*>(base);
++                return true;
++            }
++            return false;
++        });
++        if (stream == nullptr)
++            return fail("the loop's compute stream was not found", nullptr);
++        // The dispatches, each up to its barrier: loopCheck, those Metal adds (a helper that converts the
++        // indirect arguments, for some pipelines), the indirect work, loopDone (30), loopDelay (28), and
++        // the last (29).
++        std::vector<int> barriers;
++        int first = 0;
++        bool last = false;
++        for (int i = 0; i < 256 and barriers.size() < 8 and not last; i += 1) {
++            if (stream[i] == 0x60000160) {
++                barriers.push_back(i);
++                last = stream[first + 4] == 29 and stream[first + 7] == 29;
++                first = i + 1;
++            }
++        }
++        int const nb = static_cast<int>(barriers.size());
++        if (not last or nb < 5)
++            return fail("unexpected dispatches in the loop's compute stream:", stream);
++        int const delay = barriers[nb - 3] + 1;
++        int const done = barriers[nb - 4] + 1;
++        int const work = barriers[nb - 5] + 1;
++        uint32_t const mode = (stream[work] >> 27) & 3;
++        uint64_t const arguments = (uint64_t(stream[work + 4]) << 32) | stream[work + 5];
++        // Mode 1 reads our indirect buffer; mode 2 the one Metal's helper fills.
++        if (stream[done + 4] != 30 or stream[delay + 4] != 28 or mode == 0 or (mode == 1 and arguments != indirectAddress))
++            return fail("unexpected dispatches in the loop's compute stream:", stream);
++        uint64_t gpuAddress = 0;
++        uint64_t const base = reinterpret_cast<uint64_t>(stream);
++        forEachRegion([](unsigned tag) { return tag >= 1 and tag <= 11; }, [&](uint64_t, uint64_t const* w, size_t n) {
++            for (size_t i = 0; i + 5 < n; i += 1) {
++                if (w[i] == base and w[i + 1] == 0x8000 and w[i + 2] == 0x8000 and (w[i + 4] >> 40) == 1 and w[i + 5] == 0x8000) {
++                    gpuAddress = w[i + 4];
++                    return true;
++                }
++            }
++            return false;
++        });
++        if (gpuAddress == 0)
++            return fail("no GPU address for the loop's compute stream", nullptr);
++        for (int k = 0; k + 1 < nb; k += 1)
++            stream[barriers[k]] = 0x60000170;
++        uint32_t* const jump = stream + barriers[nb - 2] + 1;
++        jump[1] = uint32_t(gpuAddress);
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        jump[0] = 0x20000000u | uint32_t(gpuAddress >> 32);
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        return jump;
++    }
++
+     // Number of pairs (i, j) with i or j among the nbChanged changed activities
+     long nbPairs(long n, long nbChanged)
+     {
+@@ -33,6 +168,8 @@ long nbPairs(long n, long nbChanged)
+ }
+ 
+ CumulativeMetal::Statistics CumulativeMetal::_stats;
++static std::vector<CumulativeMetal*> traceInstances;
++static long traceFixpoints = 0;
+ long CumulativeMetal::_cpuThreshold = 100000; // measured on an M4
+ 
+ // Created once, at the first use: the GPU, its queue and the compiled kernel.
+@@ -43,9 +180,85 @@ long nbPairs(long n, long nbChanged)
+     id<MTLSharedEvent> done = nil;
+     uint64_t lastLaunch = 0;
+     bool timing = false;
++    // Keep-alive (MINICPP_METAL_KEEPALIVE_US): a tiny GPU command every so often, so that the
++    // firmware never powers the GPU off (it does after about 2ms idle, and waking costs ~300us).
++    std::atomic<bool> stopKeepAlive{false};
++    std::thread keepAlive;
++    id<MTLCommandQueue> keepAliveQueue = nil;
++    id<MTLBuffer> keepAliveBuffer = nil;
++    // Pre-submission (the default; MINICPP_METAL_PRESUBMIT=0 commits each launch instead): a Metal 4
++    // queue holds the next `depth` launches, each behind a wait for go to reach its number, and the
++    // CPU starts launch v by setting go to v. The GPU starts ~26us after that, rather than ~100us
++    // after committing a command buffer: a Metal 4 queue has the kernel's low-latency event wait.
++    // The launch buffer gives the kernel the constraint's buffers and the number of pairs, the
++    // indirect buffer the threadgroups.
++    static int constexpr depth = 3;
++    bool presubmit = false;
++    bool tracing = false;
++    id<MTL4CommandQueue> queue4 = nil;
++    id<MTLComputePipelineState> kernel4 = nil;
++    id<MTLResidencySet> residency = nil;
++    id<MTL4ArgumentTable> arguments = nil;
++    id<MTLBuffer> launch = nil;
++    id<MTLBuffer> indirect = nil;
++    id<MTLSharedEvent> go = nil;
++    id<MTL4CounterHeap> timestamps = nil; // start and end of each slot, with STATS or TRACE
++    double timestampFrequency = 0;
++    id<MTL4CommandAllocator> allocators[depth];
++    id<MTL4CommandBuffer> commands[depth];
++    uint64_t submitted = 0;
++    // Self-relaunching loop (MINICPP_METAL_LOOP=1, in place of pre-submission): one command buffer,
++    // committed once, whose compute stream jumps back to its start, so that the GPU runs, again and
++    // again with no firmware step, loopCheck (on a new go, sizes the indirect dispatch from the launch
++    // buffer's threadgroups, otherwise 0), energeticReasoningLaunch, and loopDone (done = go). The CPU
++    // starts launch v by writing the launch and the threadgroups, then go = v, and spins until done
++    // is v: ~3us plus the kernel, rather than ~39us. It patches Metal's private stream format
++    // (makeLoop), and falls back to pre-submission if the stream is not as expected. The GPU runs
++    // the loop until the Device is destroyed; a pass without a launch ends with loopDelay, which takes
++    // MINICPP_METAL_LOOP_DELAY_US (default 1; 0: none), so that the loop checks go less often.
++    bool looping = false;
++    // Pass chain (MINICPP_METAL_CHAIN=1, in place of pre-submission; public Metal 4 API only): Metal 4
++    // command buffers of `chainPasses` passes, each pass loopCheck, energeticReasoningChain sized by
++    // it, and loopDone, each followed by an encoder barrier with MTL4VisibilityOptionResourceAlias,
++    // which on Apple GPUs writes the GPU caches back to memory: so each pass sees the CPU's go and the
++    // CPU sees the results. The GPU goes through the passes with no firmware step; the CPU starts launch
++    // v as with the loop (launch, threadgroups, go = v, wait for done = v). A feeder thread keeps
++    // `chainSlots` command buffers queued while launches come, encodes the next one in advance, and
++    // stops queueing after MINICPP_METAL_CHAIN_IDLE_MS (default 10) without a launch, so that the GPU
++    // goes idle; the next launch commits the one encoded in advance.
++    // Unfinished: wrong results in testCumulativeMetal. A constraint's buffers added to the residency
++    // set after a chain command buffer was committed are not usable by it (the GPU writes nothing);
++    // MINICPP_METAL_CHAIN_DRAIN=1 waits for the committed ones to complete, which fixes that, and still
++    // some launches are seen done before their results, which come later (residency changes while
++    // command buffers run, likely). The loop has neither problem.
++    bool chaining = false;
++    static int constexpr chainSlots = 3;
++    int chainPasses = 2000;
++    double chainIdle = 0.010;
++    id<MTLComputePipelineState> chainPipelines[3];
++    id<MTL4ArgumentTable> chainTable = nil;
++    id<MTL4CommandAllocator> chainAllocators[chainSlots];
++    id<MTL4CommandBuffer> chainCommands[chainSlots];
++    id<MTLSharedEvent> chainCompleted = nil; // the number of chain command buffers completed
++    std::atomic<uint64_t> chainCommitted{0}; // written by the feeder thread only
++    std::thread feeder;
++    std::mutex feederMutex;
++    std::condition_variable feederWake;
++    std::atomic<bool> feederStop{false};
++    std::atomic<bool> chainActive{false};
++    std::atomic<double> lastGo{0};
++    std::atomic<bool> chainError{false};
++    // With MINICPP_METAL_STATS: the CPU time from the end of a GPU launch to the start of the next
++    std::vector<double> gaps;
++    double lastEnd = 0;
++    id<MTLCommandBuffer> loopCommands = nil;
++    id<MTLBuffer> control = nil;
++    uint32_t* jump = nullptr;
+ 
+     Device()
+     {
++        tracing = getenv("MINICPP_METAL_TRACE") != nullptr;
++        timing = getenv("MINICPP_METAL_STATS") != nullptr;
+         @autoreleasepool {
+             NSError* error = nil;
+             device = MTLCreateSystemDefaultDevice();
+@@ -63,15 +276,476 @@ long nbPairs(long n, long nbChanged)
+             kernel = [device newComputePipelineStateWithFunction:function error:&error];
+             if (kernel == nil)
+                 fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++            char const* loopEnv = getenv("MINICPP_METAL_LOOP");
++            if (kernel != nil and loopEnv != nullptr and atoi(loopEnv) != 0)
++                looping = startLoop(library);
++            char const* chainEnv = getenv("MINICPP_METAL_CHAIN");
++            if (kernel != nil and not looping and chainEnv != nullptr and atoi(chainEnv) != 0)
++                chaining = startChain(library);
++            char const* presubmitEnv = getenv("MINICPP_METAL_PRESUBMIT");
++            if (kernel != nil and not looping and not chaining and (presubmitEnv == nullptr or atoi(presubmitEnv) != 0))
++                presubmit = startPresubmit(library);
++        }
++        char const* period = getenv("MINICPP_METAL_KEEPALIVE_US");
++        // MINICPP_METAL_BUSY_MB: instead, keep the GPU busy with a large fill, waiting for each,
++        // so that the firmware sees enough utilization to raise the GPU clock.
++        char const* busyMB = getenv("MINICPP_METAL_BUSY_MB");
++        if (busyMB != nullptr and atol(busyMB) > 0 and device != nil) {
++            keepAliveQueue = [device newCommandQueue];
++            long const bytes = atol(busyMB) << 20;
++            keepAliveBuffer = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
++            keepAlive = std::thread([this, bytes] {
++                while (not stopKeepAlive.load()) {
++                    @autoreleasepool {
++                        id<MTLCommandBuffer> commands = [keepAliveQueue commandBufferWithUnretainedReferences];
++                        id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
++                        [blit fillBuffer:keepAliveBuffer range:NSMakeRange(0, bytes) value:0];
++                        [blit endEncoding];
++                        [commands commit];
++                        [commands waitUntilCompleted];
++                    }
++                }
++            });
++        } else if (period != nullptr and atol(period) > 0 and device != nil) {
++            keepAliveQueue = [device newCommandQueue];
++            keepAliveBuffer = [device newBufferWithLength:16 options:MTLResourceStorageModeShared];
++            long const us = atol(period);
++            keepAlive = std::thread([this, us] {
++                while (not stopKeepAlive.load()) {
++                    @autoreleasepool {
++                        id<MTLCommandBuffer> commands = [keepAliveQueue commandBufferWithUnretainedReferences];
++                        id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
++                        [blit fillBuffer:keepAliveBuffer range:NSMakeRange(0, 16) value:0];
++                        [blit endEncoding];
++                        [commands commit];
++                    }
++                    std::this_thread::sleep_for(std::chrono::microseconds(us));
++                }
++            });
+         }
+-        timing = getenv("MINICPP_METAL_STATS") != nullptr;
+         char const* threshold = getenv("MINICPP_METAL_THRESHOLD");
+         if (threshold != nullptr)
+             _cpuThreshold = atol(threshold);
+     }
+ 
++    // Waits for done to reach v, the core napping (wfe) between checks rather than spinning: the
++    // ~1us event stream wakes it, ~0.5us later than a spin on average. check runs at each wake-up.
++    template <typename Check>
++    void waitDone(uint64_t v, Check check)
++    {
++        while (done.signaledValue < v) {
++#if defined(__aarch64__)
++            __builtin_arm_wfe();
++#endif
++            check();
++        }
++    }
++
++    bool startPresubmit(id<MTLLibrary> library)
++    {
++        NSError* error = nil;
++        queue4 = [device newMTL4CommandQueueWithDescriptor:[MTL4CommandQueueDescriptor new] error:&error];
++        if (queue4 == nil) {
++            fprintf(stderr, "CumulativeMetal: no Metal 4 queue, no pre-submission: %s\n", error.localizedDescription.UTF8String);
++            return false;
++        }
++        id<MTLFunction> function = [library newFunctionWithName:@"energeticReasoningLaunch"];
++        kernel4 = [device newComputePipelineStateWithFunction:function error:&error];
++        if (kernel4 == nil) {
++            fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++            return false;
++        }
++        residency = [device newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
++        if (residency == nil) {
++            fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++            return false;
++        }
++        MTLResourceOptions const options = MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked;
++        launch = [device newBufferWithLength:sizeof(Launch) options:options];
++        indirect = [device newBufferWithLength:sizeof(MTLDispatchThreadgroupsIndirectArguments) options:options];
++        [residency addAllocation:launch];
++        [residency addAllocation:indirect];
++        [residency commit];
++        [queue4 addResidencySet:residency];
++        MTL4ArgumentTableDescriptor* table = [MTL4ArgumentTableDescriptor new];
++        table.maxBufferBindCount = 1;
++        arguments = [device newArgumentTableWithDescriptor:table error:&error];
++        [arguments setAddress:launch.gpuAddress atIndex:0];
++        if (timing or tracing) {
++            MTL4CounterHeapDescriptor* heap = [MTL4CounterHeapDescriptor new];
++            heap.type = MTL4CounterHeapTypeTimestamp;
++            heap.count = 2 * depth;
++            timestamps = [device newCounterHeapWithDescriptor:heap error:&error];
++            timestampFrequency = double([device queryTimestampFrequency]);
++        }
++        go = [device newSharedEvent];
++        for (int s = 0; s < depth; s += 1) {
++            allocators[s] = [device newCommandAllocator];
++            commands[s] = [device newCommandBuffer];
++        }
++        for (uint64_t v = 1; v <= depth; v += 1)
++            submit(v);
++        return true;
++    }
++
++    bool startLoop(id<MTLLibrary> library)
++    {
++        NSError* error = nil;
++        id<MTLComputePipelineState> pipelines[4];
++        NSString* const names[4] = {@"loopCheck", @"energeticReasoningLaunch", @"loopDone", @"loopDelay"};
++        for (int k = 0; k < 4; k += 1) {
++            pipelines[k] = [device newComputePipelineStateWithFunction:[library newFunctionWithName:names[k]] error:&error];
++            if (pipelines[k] == nil) {
++                fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++                return false;
++            }
++        }
++        kernel4 = pipelines[1];
++        residency = [device newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
++        if (residency == nil) {
++            fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++            return false;
++        }
++        MTLResourceOptions const options = MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked;
++        launch = [device newBufferWithLength:sizeof(Launch) options:options];
++        indirect = [device newBufferWithLength:sizeof(MTLDispatchThreadgroupsIndirectArguments) options:options];
++        control = [device newBufferWithLength:sizeof(LoopControl) options:options];
++        *static_cast<MTLDispatchThreadgroupsIndirectArguments*>(indirect.contents) = {{0, 1, 1}};
++        LoopControl* const mailbox = static_cast<LoopControl*>(control.contents);
++        mailbox->go = 0;
++        mailbox->groups = 0;
++        mailbox->taken = 0;
++        mailbox->done = 0;
++        mailbox->passes = 0;
++        mailbox->busy = 0;
++        mailbox->delay = 0;
++        mailbox->sink = 0;
++        for (id<MTLBuffer> buffer : {launch, indirect, control})
++            [residency addAllocation:buffer];
++        [residency commit];
++        [queue addResidencySet:residency];
++        loopCommands = [queue commandBuffer];
++        id<MTLComputeCommandEncoder> encoder = [loopCommands computeCommandEncoder];
++        [encoder setComputePipelineState:pipelines[0]];
++        [encoder setBuffer:control offset:0 atIndex:0];
++        [encoder setBuffer:indirect offset:0 atIndex:1];
++        [encoder dispatchThreads:MTLSizeMake(31, 1, 1) threadsPerThreadgroup:MTLSizeMake(31, 1, 1)];
++        [encoder setComputePipelineState:pipelines[1]];
++        [encoder setBuffer:launch offset:0 atIndex:0];
++        [encoder dispatchThreadgroupsWithIndirectBuffer:indirect indirectBufferOffset:0
++                                  threadsPerThreadgroup:MTLSizeMake(kernel4.threadExecutionWidth, 1, 1)];
++        [encoder setComputePipelineState:pipelines[2]];
++        [encoder setBuffer:control offset:0 atIndex:0];
++        [encoder dispatchThreads:MTLSizeMake(30, 1, 1) threadsPerThreadgroup:MTLSizeMake(30, 1, 1)];
++        [encoder setComputePipelineState:pipelines[3]];
++        [encoder dispatchThreads:MTLSizeMake(28, 1, 1) threadsPerThreadgroup:MTLSizeMake(28, 1, 1)];
++        [encoder dispatchThreads:MTLSizeMake(29, 1, 1) threadsPerThreadgroup:MTLSizeMake(29, 1, 1)];
++        [encoder endEncoding];
++        jump = makeLoop(indirect.gpuAddress);
++        if (jump == nullptr) {
++            fprintf(stderr, "CumulativeMetal: Metal's compute stream is not as expected, no loop\n");
++            loopCommands = nil;
++            [queue removeResidencySet:residency];
++            residency = nil;
++            return false;
++        }
++        [loopCommands commit];
++        char const* delayEnv = getenv("MINICPP_METAL_LOOP_DELAY_US");
++        calibrateDelay(delayEnv != nullptr ? atof(delayEnv) : 1.0);
++        return true;
++    }
++
++    // Sets loopDelay's steps so that a pass without a launch lasts `us` longer: measures the passes
++    // per second with no delay and with a test delay (2 ms each).
++    void calibrateDelay(double us)
++    {
++        LoopControl* const mailbox = static_cast<LoopControl*>(control.contents);
++        auto const passTime = [&](uint32_t steps) {
++            mailbox->delay.store(steps, std::memory_order_relaxed);
++            double const settle = hostSeconds();
++            while (hostSeconds() - settle < 0.0002) {}
++            uint32_t const p0 = mailbox->passes.load(std::memory_order_acquire);
++            double const t0 = hostSeconds();
++            while (hostSeconds() - t0 < 0.002) {}
++            uint32_t const p1 = mailbox->passes.load(std::memory_order_acquire);
++            double const t1 = hostSeconds();
++            return p1 > p0 ? (t1 - t0) / (p1 - p0) : 0.0;
++        };
++        uint32_t const test = 4096;
++        double const idle = passTime(0);
++        double const slowed = passTime(test);
++        uint32_t steps = 0;
++        if (us > 0 and idle > 0 and slowed > idle)
++            steps = uint32_t(std::min(1e9, us * 1e-6 / ((slowed - idle) / test)));
++        mailbox->delay.store(steps, std::memory_order_relaxed);
++        if (timing)
++            fprintf(stderr, "CumulativeMetal: GPU loop pass %.2fus idle, %.2fus with %u delay steps; %.2fus delay: %u steps\n",
++                    idle * 1e6, slowed * 1e6, test, us, steps);
++    }
++
++    bool startChain(id<MTLLibrary> library)
++    {
++        NSError* error = nil;
++        queue4 = [device newMTL4CommandQueueWithDescriptor:[MTL4CommandQueueDescriptor new] error:&error];
++        if (queue4 == nil) {
++            fprintf(stderr, "CumulativeMetal: no Metal 4 queue, no pass chain: %s\n", error.localizedDescription.UTF8String);
++            return false;
++        }
++        NSString* const names[3] = {@"loopCheck", @"energeticReasoningChain", @"loopDone"};
++        for (int k = 0; k < 3; k += 1) {
++            chainPipelines[k] = [device newComputePipelineStateWithFunction:[library newFunctionWithName:names[k]] error:&error];
++            if (chainPipelines[k] == nil) {
++                fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++                return false;
++            }
++        }
++        kernel4 = chainPipelines[1];
++        residency = [device newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
++        if (residency == nil) {
++            fprintf(stderr, "CumulativeMetal: %s\n", error.localizedDescription.UTF8String);
++            return false;
++        }
++        MTLResourceOptions const options = MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked;
++        launch = [device newBufferWithLength:sizeof(Launch) options:options];
++        indirect = [device newBufferWithLength:sizeof(MTLDispatchThreadgroupsIndirectArguments) options:options];
++        control = [device newBufferWithLength:sizeof(LoopControl) options:options];
++        *static_cast<MTLDispatchThreadgroupsIndirectArguments*>(indirect.contents) = {{0, 1, 1}};
++        memset(control.contents, 0, sizeof(LoopControl));
++        for (id<MTLBuffer> buffer : {launch, indirect, control})
++            [residency addAllocation:buffer];
++        [residency commit];
++        [queue4 addResidencySet:residency];
++        MTL4ArgumentTableDescriptor* table = [MTL4ArgumentTableDescriptor new];
++        table.maxBufferBindCount = 3;
++        chainTable = [device newArgumentTableWithDescriptor:table error:&error];
++        [chainTable setAddress:control.gpuAddress atIndex:0];
++        [chainTable setAddress:indirect.gpuAddress atIndex:1];
++        [chainTable setAddress:launch.gpuAddress atIndex:2];
++        for (int s = 0; s < chainSlots; s += 1) {
++            chainAllocators[s] = [device newCommandAllocator];
++            chainCommands[s] = [device newCommandBuffer];
++        }
++        chainCompleted = [device newSharedEvent];
++        if (char const* passes = getenv("MINICPP_METAL_CHAIN_PASSES"))
++            chainPasses = std::max(1, atoi(passes));
++        if (char const* idle = getenv("MINICPP_METAL_CHAIN_IDLE_MS"))
++            chainIdle = atof(idle) * 1e-3;
++        feeder = std::thread([this] { feed(); });
++        return true;
++    }
++
++    // Encodes the chain's command buffer number c (from 1) in its slot.
++    void encodeChain(uint64_t c)
++    {
++        int const s = (c - 1) % chainSlots;
++        [chainAllocators[s] reset];
++        id<MTL4CommandBuffer> commands = chainCommands[s];
++        [commands beginCommandBufferWithAllocator:chainAllocators[s]];
++        id<MTL4ComputeCommandEncoder> encoder = [commands computeCommandEncoder];
++        [encoder setArgumentTable:chainTable];
++        NSUInteger const width = kernel4.threadExecutionWidth;
++        for (int k = 0; k < chainPasses; k += 1) {
++            // The same thread counts as in the loop: loopDone acts only with 30 threads.
++            [encoder setComputePipelineState:chainPipelines[0]];
++            [encoder dispatchThreads:MTLSizeMake(31, 1, 1) threadsPerThreadgroup:MTLSizeMake(31, 1, 1)];
++            [encoder barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch visibilityOptions:MTL4VisibilityOptionResourceAlias];
++            [encoder setComputePipelineState:chainPipelines[1]];
++            [encoder dispatchThreadgroupsWithIndirectBuffer:indirect.gpuAddress threadsPerThreadgroup:MTLSizeMake(width, 1, 1)];
++            [encoder barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch visibilityOptions:MTL4VisibilityOptionResourceAlias];
++            [encoder setComputePipelineState:chainPipelines[2]];
++            [encoder dispatchThreads:MTLSizeMake(30, 1, 1) threadsPerThreadgroup:MTLSizeMake(30, 1, 1)];
++            [encoder barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch visibilityOptions:MTL4VisibilityOptionResourceAlias];
++        }
++        [encoder endEncoding];
++        [commands endCommandBuffer];
++    }
++
++    // The feeder thread: encodes the next command buffer as soon as its slot is free, and commits it
++    // while launches come.
++    void feed()
++    {
++        bool encoded = false;
++        while (not feederStop.load()) {
++            uint64_t const c = chainCommitted + 1;
++            if (not encoded) {
++                // Its slot is free once command buffer c - chainSlots completed.
++                while (c > chainSlots and not feederStop.load() and not [chainCompleted waitUntilSignaledValue:c - chainSlots timeoutMS:100]) {}
++                if (feederStop.load())
++                    break;
++                @autoreleasepool {
++                    encodeChain(c);
++                }
++                encoded = true;
++            }
++            if (not chainActive.load()) {
++                std::unique_lock<std::mutex> lock(feederMutex);
++                feederWake.wait_for(lock, std::chrono::milliseconds(100), [this] { return chainActive.load() or feederStop.load(); });
++                continue;
++            }
++            @autoreleasepool {
++                id<MTL4CommandBuffer> list[1] = {chainCommands[(c - 1) % chainSlots]};
++                MTL4CommitOptions* commit = [MTL4CommitOptions new];
++                std::atomic<bool>* failed = &chainError;
++                [commit addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
++                    if (feedback.error != nil) {
++                        fprintf(stderr, "CumulativeMetal: %s\n", feedback.error.localizedDescription.UTF8String);
++                        failed->store(true);
++                    }
++                }];
++                [queue4 commit:list count:1 options:commit];
++                [queue4 signalEvent:chainCompleted value:c];
++            }
++            chainCommitted = c;
++            encoded = false;
++            if (hostSeconds() - lastGo.load() > chainIdle)
++                chainActive = false;
++        }
++    }
++
++    // Waits for the chain to report launch v done, keeping it going.
++    void waitChain(uint32_t v)
++    {
++        LoopControl* const mailbox = static_cast<LoopControl*>(control.contents);
++        double const start = hostSeconds();
++        while (mailbox->done.load(std::memory_order_acquire) != v) {
++#if defined(__aarch64__)
++            __builtin_arm_wfe();
++#endif
++            if (not chainActive.load())
++                wakeChain();
++            if (chainError.load() or hostSeconds() - start > 10) {
++                fprintf(stderr, "CumulativeMetal: the pass chain stopped (%s)\n", chainError.load() ? "GPU error" : "launch not completed after 10s");
++                abort();
++            }
++        }
++    }
++
++    void wakeChain()
++    {
++        lastGo = hostSeconds();
++        if (not chainActive.exchange(true)) {
++            std::lock_guard<std::mutex> lock(feederMutex);
++            feederWake.notify_one();
++        }
++    }
++
++    // Waits for the chain's command buffers committed so far to complete (experiment).
++    void drainChain()
++    {
++        uint64_t const c = chainCommitted.load();
++        if (c > 0)
++            [chainCompleted waitUntilSignaledValue:c timeoutMS:10000];
++    }
++
++    void stopChain()
++    {
++        feederStop = true;
++        {
++            std::lock_guard<std::mutex> lock(feederMutex);
++            feederWake.notify_one();
++        }
++        if (feeder.joinable())
++            feeder.join();
++        if (chainCommitted > 0 and not [chainCompleted waitUntilSignaledValue:chainCommitted timeoutMS:2000])
++            fprintf(stderr, "CumulativeMetal: the pass chain did not finish\n");
++    }
++
++    // Waits for the loop to report launch v done, as waitDone does.
++    void waitLoop(uint32_t v)
++    {
++        LoopControl* const mailbox = static_cast<LoopControl*>(control.contents);
++        double const start = hostSeconds();
++        while (mailbox->done.load(std::memory_order_acquire) != v) {
++#if defined(__aarch64__)
++            __builtin_arm_wfe();
++#endif
++            MTLCommandBufferStatus const status = loopCommands.status;
++            if (status == MTLCommandBufferStatusError or status == MTLCommandBufferStatusCompleted or hostSeconds() - start > 10) {
++                fprintf(stderr, "CumulativeMetal: the GPU loop stopped (%s)\n",
++                        status == MTLCommandBufferStatusError ? loopCommands.error.localizedDescription.UTF8String : "launch not completed after 10s");
++                abort();
++            }
++        }
++    }
++
++    // Ends the loop: the jump becomes a terminate (one word, so the GPU never reads half a change).
++    void stopLoop()
++    {
++        *jump = 0x40000000u;
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        double const start = hostSeconds();
++        while (loopCommands.status != MTLCommandBufferStatusCompleted and loopCommands.status != MTLCommandBufferStatusError) {
++            if (hostSeconds() - start > 1) {
++                fprintf(stderr, "CumulativeMetal: the GPU loop did not stop\n");
++                return;
++            }
++            std::this_thread::sleep_for(std::chrono::microseconds(50));
++        }
++    }
++
++    // Encodes launch v in its slot, free once launch v - depth completed, and queues it behind go.
++    // A committed Metal 4 command buffer cannot be committed again, hence the encoding each time.
++    void submit(uint64_t v)
++    {
++        int const s = (v - 1) % depth;
++        [allocators[s] reset];
++        id<MTL4CommandBuffer> list[1] = {commands[s]};
++        [list[0] beginCommandBufferWithAllocator:allocators[s]];
++        id<MTL4ComputeCommandEncoder> encoder = [list[0] computeCommandEncoder];
++        if (timestamps != nil)
++            [encoder writeTimestampWithGranularity:MTL4TimestampGranularityPrecise intoHeap:timestamps atIndex:2 * s];
++        [encoder setComputePipelineState:kernel4];
++        [encoder setArgumentTable:arguments];
++        [encoder dispatchThreadgroupsWithIndirectBuffer:indirect.gpuAddress
++                                  threadsPerThreadgroup:MTLSizeMake(kernel4.threadExecutionWidth, 1, 1)];
++        if (timestamps != nil)
++            [encoder writeTimestampWithGranularity:MTL4TimestampGranularityPrecise intoHeap:timestamps atIndex:2 * s + 1];
++        [encoder endEncoding];
++        [list[0] endCommandBuffer];
++        MTL4CommitOptions* commit = [MTL4CommitOptions new];
++        [commit addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
++            if (feedback.error != nil) {
++                fprintf(stderr, "CumulativeMetal: %s\n", feedback.error.localizedDescription.UTF8String);
++                abort();
++            }
++        }];
++        [queue4 waitForEvent:go value:v];
++        [queue4 commit:list count:1 options:commit];
++        [queue4 signalEvent:done value:v];
++        submitted = v;
++    }
++
++    // Lets the launches still waiting run on no thread, so that none is left behind.
++    void stopPresubmit()
++    {
++        Launch* const next = static_cast<Launch*>(launch.contents);
++        next->nbThreads = 0;
++        *static_cast<MTLDispatchThreadgroupsIndirectArguments*>(indirect.contents) = {{1, 1, 1}};
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        go.signaledValue = submitted;
++        if (not [done waitUntilSignaledValue:submitted timeoutMS:1000])
++            fprintf(stderr, "CumulativeMetal: pre-submitted launches still pending at exit\n");
++    }
++
+     ~Device()
+     {
++        stopKeepAlive = true;
++        if (keepAlive.joinable())
++            keepAlive.join();
++        if (presubmit)
++            stopPresubmit();
++        if (looping)
++            stopLoop();
++        if (chaining)
++            stopChain();
++        if (timing and gaps.size() > 1) {
++            std::sort(gaps.begin(), gaps.end());
++            auto const at = [&](double q) { return gaps[size_t(q * (gaps.size() - 1))] * 1e6; };
++            long over[3] = {0, 0, 0};
++            for (double g : gaps) { over[0] += g > 100e-6; over[1] += g > 1e-3; over[2] += g > 5e-3; }
++            fprintf(stderr, "CumulativeMetal: between GPU launches (us): median %.1f p90 %.1f p99 %.1f max %.1f; over 0.1ms %ld, 1ms %ld, 5ms %ld of %zu\n",
++                    at(0.5), at(0.9), at(0.99), gaps.back() * 1e6, over[0], over[1], over[2], gaps.size());
++        }
+         if (timing)
+             fprintf(stderr, "CumulativeMetal: %ld GPU launches (wait %.3fs, busy %.3fs), %ld CPU propagations (%.3fs)\n",
+                     _stats.gpuLaunches, _stats.gpuWait, _stats.gpuBusy, _stats.cpuPropagations, _stats.cpuTime);
+@@ -98,9 +772,11 @@ long nbPairs(long n, long nbChanged)
+     int* newMinPtr = nullptr;
+     int* newMaxPtr = nullptr;
+     int* failPtr = nullptr;
++    id<MTLResidencySet> residency = nil;
+ 
+-    Buffers(id<MTLDevice> device, int n)
++    Buffers(Device& gpu, int n)
+     {
++        id<MTLDevice> device = gpu.device;
+         MTLResourceOptions const options = MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked;
+         params = [device newBufferWithLength:sizeof(Params) options:options];
+         activities = [device newBufferWithLength:n * sizeof(Activity) options:options];
+@@ -114,6 +790,25 @@ long nbPairs(long n, long nbChanged)
+         newMinPtr = static_cast<int*>(newMin.contents);
+         newMaxPtr = static_cast<int*>(newMax.contents);
+         failPtr = static_cast<int*>(fail.contents);
++        // The pre-submitted launches and the loop reach these through the launch buffer: they must be
++        // resident in all of them, including the ones already queued, which a commit does at once.
++        if (gpu.presubmit or gpu.looping or gpu.chaining) {
++            residency = gpu.residency;
++            for (id<MTLBuffer> buffer : {params, activities, loads, newMin, newMax, fail})
++                [residency addAllocation:buffer];
++            [residency commit];
++            if (gpu.chaining and getenv("MINICPP_METAL_CHAIN_DRAIN"))
++                gpu.drainChain();
++        }
++    }
++
++    ~Buffers()
++    {
++        if (residency != nil) {
++            for (id<MTLBuffer> buffer : {params, activities, loads, newMin, newMax, fail})
++                [residency removeAllocation:buffer];
++            [residency commit];
++        }
+     }
+ };
+ 
+@@ -143,7 +838,11 @@ long nbPairs(long n, long nbChanged)
+         if (_p[i] > 0 and _h[i] > 0)
+             _loads.push_back(i);
+     }
+-    _buffers = std::make_unique<Buffers>(Device::get().device, _n);
++    _buffers = std::make_unique<Buffers>(Device::get(), _n);
++    if (getenv("MINICPP_METAL_TRACE")) {
++        if (traceInstances.empty()) { Action count = [] { traceFixpoints += 1; }; _x[0]->getSolver()->onFixpoint(count); }
++        traceInstances.push_back(this);
++    }
+     setPriority(CLOW);
+ }
+ 
+@@ -192,6 +891,17 @@ long nbPairs(long n, long nbChanged)
+ void CumulativeMetal::runOnGPU(int nbChanged)
+ {
+     Device& gpu = Device::get();
++    if (gpu.timing and gpu.lastEnd > 0)
++        gpu.gaps.push_back(hostSeconds() - gpu.lastEnd);
++    struct End { Device& gpu; ~End() { if (gpu.timing) gpu.lastEnd = hostSeconds(); } } const end{gpu};
++    if (gpu.looping or gpu.chaining) {
++        runLooped(nbChanged);
++        return;
++    }
++    if (gpu.presubmit) {
++        runPresubmitted(nbChanged);
++        return;
++    }
+     @autoreleasepool {
+         auto const start = std::chrono::steady_clock::now();
+         id<MTLCommandBuffer> commands = [gpu.queue commandBufferWithUnretainedReferences];
+@@ -207,20 +917,44 @@ long nbPairs(long n, long nbChanged)
+         [encoder dispatchThreads:MTLSizeMake(nbPairs(_n, nbChanged), 1, 1)
+            threadsPerThreadgroup:MTLSizeMake(width, 1, 1)];
+         [encoder endEncoding];
+-        // Polling this event notices the completion sooner than waitUntilCompleted: about 70us
++        auto const encoded = std::chrono::steady_clock::now();
++        // Waiting on this event notices the completion sooner than waitUntilCompleted: about 70us
+         // rather than 120us for a whole launch on an M4.
+         gpu.lastLaunch += 1;
+         [commands encodeSignalEvent:gpu.done value:gpu.lastLaunch];
++        double const h0 = hostSeconds();
+         [commands commit];
+-        while (gpu.done.signaledValue < gpu.lastLaunch) {
++        double const h1 = hostSeconds();
++        gpu.waitDone(gpu.lastLaunch, [commands] {
+             // The event may never be signaled after an error.
+             if (commands.status == MTLCommandBufferStatusError) {
+                 fprintf(stderr, "CumulativeMetal: %s\n", commands.error.localizedDescription.UTF8String);
+                 abort();
+             }
+-        }
++        });
++        double const h2 = hostSeconds();
+         _stats.gpuLaunches += 1;
+         _stats.gpuWait += secondsSince(start);
++        static FILE* trace = getenv("MINICPP_METAL_TRACE") ? fopen(getenv("MINICPP_METAL_TRACE"), "w") : nullptr;
++        if (trace) {
++            double const total = secondsSince(start);
++            double const encode = std::chrono::duration<double>(encoded - start).count();
++            [commands waitUntilCompleted];
++            double const busy = commands.GPUEndTime - commands.GPUStartTime;
++            double const kernelTime = commands.kernelEndTime - commands.kernelStartTime;
++            int const nbLoads = static_cast<int>(_loads.size());
++            std::vector<int> mn(_buffers->newMinPtr, _buffers->newMinPtr + nbLoads), mx(_buffers->newMaxPtr, _buffers->newMaxPtr + nbLoads);
++            for (int k = 0; k < nbLoads; k += 1) { mn[k] = _buffers->loadsPtr[k].est; mx[k] = _buffers->loadsPtr[k].lst; }
++            auto const c0 = std::chrono::steady_clock::now();
++            Cumulative::energeticReasoning(_buffers->activitiesPtr, _n, nbChanged, _buffers->loadsPtr, nbLoads, _c, mn.data(), mx.data());
++            double const cpu = secondsSince(c0);
++            fprintf(trace, "%d,%d,%ld,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", _n, nbChanged, nbPairs(_n, nbChanged), nbLoads,
++                    encode * 1e6, total * 1e6, busy * 1e6, kernelTime * 1e6, cpu * 1e6,
++                    (h1 - h0) * 1e6, (commands.GPUStartTime - h0) * 1e6, (commands.kernelStartTime - commands.GPUStartTime) * 1e6,
++                    (commands.kernelEndTime - commands.kernelStartTime) * 1e6, (commands.GPUEndTime - commands.kernelEndTime) * 1e6, (h2 - commands.GPUEndTime) * 1e6);
++            int queued = 0; for (auto* other : traceInstances) queued += other != this and other->isScheduled();
++            fprintf(trace, "Q,%ld,%d\n", traceFixpoints, queued);
++        }
+         if (gpu.timing) {
+             [commands waitUntilCompleted]; // the GPU times are known only then
+             _stats.gpuBusy += commands.GPUEndTime - commands.GPUStartTime;
+@@ -228,6 +962,146 @@ long nbPairs(long n, long nbChanged)
+     }
+ }
+ 
++// The same launch, pre-submitted: fills the launch buffer, then starts the next waiting launch.
++void CumulativeMetal::runPresubmitted(int nbChanged)
++{
++    Device& gpu = Device::get();
++    @autoreleasepool {
++        auto const start = std::chrono::steady_clock::now();
++        long const nbThreads = nbPairs(_n, nbChanged);
++        long const width = gpu.kernel4.threadExecutionWidth;
++        *static_cast<Launch*>(gpu.launch.contents) = {
++            _buffers->activities.gpuAddress, _buffers->loads.gpuAddress, _buffers->newMin.gpuAddress,
++            _buffers->newMax.gpuAddress, _buffers->fail.gpuAddress, *_buffers->paramsPtr, uint32_t(nbThreads)};
++        *static_cast<MTLDispatchThreadgroupsIndirectArguments*>(gpu.indirect.contents) =
++            {{uint32_t((nbThreads + width - 1) / width), 1, 1}};
++        // The writes above, then go: the GPU reads them after its wait for go.
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        gpu.lastLaunch += 1;
++        uint64_t const v = gpu.lastLaunch;
++        double const h0 = hostSeconds();
++        gpu.go.signaledValue = v;
++        double const h1 = hostSeconds();
++        // A GPU error aborts in the commit feedback; this catches a launch that never completes.
++        gpu.waitDone(v, [v, h1] {
++            if (hostSeconds() - h1 > 10) {
++                fprintf(stderr, "CumulativeMetal: launch %llu not completed after 10s\n", (unsigned long long)v);
++                abort();
++            }
++        });
++        double const h2 = hostSeconds();
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        _stats.gpuLaunches += 1;
++        _stats.gpuWait += secondsSince(start);
++        double gpuStart = 0;
++        double gpuEnd = 0;
++        if (gpu.timestamps != nil) {
++            int const s = (v - 1) % Device::depth;
++            NSData* data = [gpu.timestamps resolveCounterRange:NSMakeRange(2 * s, 2)];
++            auto const* t = static_cast<MTL4TimestampHeapEntry const*>(data.bytes);
++            gpuStart = double(t[0].timestamp) / gpu.timestampFrequency;
++            gpuEnd = double(t[1].timestamp) / gpu.timestampFrequency;
++            _stats.gpuBusy += gpuEnd - gpuStart;
++        }
++        static FILE* trace = getenv("MINICPP_METAL_TRACE") ? fopen(getenv("MINICPP_METAL_TRACE"), "w") : nullptr;
++        if (trace) {
++            // The columns of runOnGPU: encoding is done beforehand, commit is the signal of go.
++            double const total = secondsSince(start);
++            int const nbLoads = static_cast<int>(_loads.size());
++            std::vector<int> mn(nbLoads), mx(nbLoads);
++            for (int k = 0; k < nbLoads; k += 1) { mn[k] = _buffers->loadsPtr[k].est; mx[k] = _buffers->loadsPtr[k].lst; }
++            auto const c0 = std::chrono::steady_clock::now();
++            Cumulative::energeticReasoning(_buffers->activitiesPtr, _n, nbChanged, _buffers->loadsPtr, nbLoads, _c, mn.data(), mx.data());
++            double const cpu = secondsSince(c0);
++            fprintf(trace, "%d,%d,%ld,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", _n, nbChanged, nbThreads, nbLoads,
++                    0.0, total * 1e6, (gpuEnd - gpuStart) * 1e6, (gpuEnd - gpuStart) * 1e6, cpu * 1e6,
++                    (h1 - h0) * 1e6, (gpuStart - h0) * 1e6, 0.0, (gpuEnd - gpuStart) * 1e6, 0.0, (h2 - gpuEnd) * 1e6);
++            int queued = 0; for (auto* other : traceInstances) queued += other != this and other->isScheduled();
++            fprintf(trace, "Q,%ld,%d\n", traceFixpoints, queued);
++        }
++        gpu.submit(v + Device::depth);
++    }
++}
++
++// The same launch, through the GPU loop or the pass chain: fills the launch buffer and the threadgroups,
++// then go.
++void CumulativeMetal::runLooped(int nbChanged)
++{
++    Device& gpu = Device::get();
++    auto const start = std::chrono::steady_clock::now();
++    long const nbThreads = nbPairs(_n, nbChanged);
++    long const width = gpu.kernel4.threadExecutionWidth;
++    *static_cast<Launch*>(gpu.launch.contents) = {
++        _buffers->activities.gpuAddress, _buffers->loads.gpuAddress, _buffers->newMin.gpuAddress,
++        _buffers->newMax.gpuAddress, _buffers->fail.gpuAddress, *_buffers->paramsPtr, uint32_t(nbThreads)};
++    LoopControl* const mailbox = static_cast<LoopControl*>(gpu.control.contents);
++    mailbox->groups.store(uint32_t((nbThreads + width - 1) / width), std::memory_order_relaxed);
++    gpu.lastLaunch += 1;
++    uint32_t const v = uint32_t(gpu.lastLaunch);
++    // Everything above, then go: loopCheck reads go first.
++    std::atomic_thread_fence(std::memory_order_seq_cst);
++    double const h0 = hostSeconds();
++    mailbox->go.store(v, std::memory_order_release);
++    if (gpu.chaining) {
++        gpu.wakeChain();
++        gpu.waitChain(v);
++    } else {
++        gpu.waitLoop(v);
++    }
++    double const h2 = hostSeconds();
++    _stats.gpuLaunches += 1;
++    _stats.gpuWait += secondsSince(start);
++    static bool const verify = getenv("MINICPP_METAL_VERIFY") != nullptr;
++    if (verify) {
++        _verifyLaunches += 1;
++        // Debugging: the same launch on the CPU, compared with the GPU's results.
++        int const nbLoads = static_cast<int>(_loads.size());
++        std::vector<int> mn(nbLoads), mx(nbLoads);
++        for (int k = 0; k < nbLoads; k += 1) { mn[k] = _buffers->loadsPtr[k].est; mx[k] = _buffers->loadsPtr[k].lst; }
++        bool const ok = Cumulative::energeticReasoning(_buffers->activitiesPtr, _n, nbChanged, _buffers->loadsPtr, nbLoads, _c, mn.data(), mx.data());
++        bool same = ok == (*_buffers->failPtr == 0);
++        int first = -1;
++        for (int k = 0; ok and same and k < nbLoads; k += 1)
++            if (mn[k] != _buffers->newMinPtr[k] or mx[k] != _buffers->newMaxPtr[k]) { same = false; first = k; }
++        if (not same) {
++            int changedByGPU = 0;
++            for (int k = 0; k < nbLoads; k += 1)
++                changedByGPU += _buffers->newMinPtr[k] != _buffers->loadsPtr[k].est or _buffers->newMaxPtr[k] != _buffers->loadsPtr[k].lst;
++            int changedByCPU = 0;
++            for (int k = 0; k < nbLoads; k += 1)
++                changedByCPU += mn[k] != _buffers->loadsPtr[k].est or mx[k] != _buffers->loadsPtr[k].lst;
++            int const failNow = *_buffers->failPtr;
++            std::this_thread::sleep_for(std::chrono::milliseconds(5));
++            int changedLater = 0;
++            for (int k = 0; k < nbLoads; k += 1)
++                changedLater += _buffers->newMinPtr[k] != _buffers->loadsPtr[k].est or _buffers->newMaxPtr[k] != _buffers->loadsPtr[k].lst;
++            fprintf(stderr, "CumulativeMetal verify: bounds changed by the GPU %d (5 ms later %d, fail %d then %d), by the CPU %d, of %d; this constraint's launches so far %ld\n",
++                    changedByGPU, changedLater, failNow, *_buffers->failPtr, changedByCPU, nbLoads, _verifyLaunches);
++            static int reported = 0;
++            if (reported++ < 5)
++                fprintf(stderr, "CumulativeMetal verify: launch %u n %d changed %d threads %ld groups %u: CPU %s, GPU fail %d; first difference %d (CPU %d %d, GPU %d %d); taken %u done %u passes %u\n",
++                        v, _n, nbChanged, nbThreads, mailbox->groups.load(), ok ? "ok" : "fail", *_buffers->failPtr, first,
++                        first >= 0 ? mn[first] : 0, first >= 0 ? mx[first] : 0, first >= 0 ? _buffers->newMinPtr[first] : 0, first >= 0 ? _buffers->newMaxPtr[first] : 0,
++                        mailbox->taken.load(), mailbox->done.load(), mailbox->passes.load());
++        }
++    }
++    static FILE* trace = getenv("MINICPP_METAL_TRACE") ? fopen(getenv("MINICPP_METAL_TRACE"), "w") : nullptr;
++    if (trace) {
++        // The columns of runOnGPU: no GPU times, and go to done as the wait.
++        double const total = secondsSince(start);
++        int const nbLoads = static_cast<int>(_loads.size());
++        std::vector<int> mn(nbLoads), mx(nbLoads);
++        for (int k = 0; k < nbLoads; k += 1) { mn[k] = _buffers->loadsPtr[k].est; mx[k] = _buffers->loadsPtr[k].lst; }
++        auto const c0 = std::chrono::steady_clock::now();
++        Cumulative::energeticReasoning(_buffers->activitiesPtr, _n, nbChanged, _buffers->loadsPtr, nbLoads, _c, mn.data(), mx.data());
++        double const cpu = secondsSince(c0);
++        fprintf(trace, "%d,%d,%ld,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", _n, nbChanged, nbThreads, nbLoads,
++                0.0, total * 1e6, 0.0, 0.0, cpu * 1e6, 0.0, 0.0, 0.0, 0.0, 0.0, (h2 - h0) * 1e6);
++        int queued = 0; for (auto* other : traceInstances) queued += other != this and other->isScheduled();
++        fprintf(trace, "Q,%ld,%d\n", traceFixpoints, queued);
++    }
++}
++
+ // The same computation on the CPU, on the same buffers.
+ void CumulativeMetal::runOnCPU(int nbChanged)
+ {

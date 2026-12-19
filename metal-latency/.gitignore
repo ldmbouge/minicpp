@@ -1,0 +1,15 @@
+# Kernel traces (730 MB): regenerate with the ktrace commands in NOTES.md
+trace/
+# Compiled benchmarks: build them from the .mm sources (see NOTES.md, Files)
+bench/*
+!bench/*.*
+# Copies of Apple's binaries' contents: regenerate locally with hunt/cls.mm and hunt/dis.mm
+hunt/fn.s
+hunt/all_classes_macos27.2.txt
+# The earlier loop (own stream, check kernel; one command per constraint): kept locally only
+ownstream-loop/
+loop-debug.patch
+rcpsp_results_ownstream.csv
+rcpsp_results_icb_mesa.csv
+rcpsp_results_icb_partial.csv
+rcpsp_results_icb_slots.csv

@@ -1,0 +1,9 @@
+28 load [1f9858430] = 204f9a62c OBJC_IVAR_$__MTLCommandBuffer._currentCommandEncoder
+34 load [1f9858000] = 1fa6d0eb8 
+40 call ?
+50 call ?
+64 call ?
+80 call IOGPUMetalCommandBufferStorageBeginKernelCommands
+8c call IOGPUMetalCommandBufferStorageEndKernelCommands
+94 load [1f9858460] = 204f9a568 OBJC_IVAR_$__MTLCommandBuffer._retainedReferences
+ec call -[IOGPUMetalCommandBuffer encodeSignalEvent:value:].cold.1
