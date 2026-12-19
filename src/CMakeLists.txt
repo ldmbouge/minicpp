@@ -73,6 +73,8 @@ if(GPU_BACKEND STREQUAL "CUDA")
     )
     target_compile_definitions(copl PUBLIC ENABLE_GPU=1)
     target_link_libraries(copl PUBLIC CUDA::cudart)
+    # Device-link inside copl: consumers without CUDA sources (the Python module) never run that step
+    set_target_properties(copl PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 endif()
 
 if(GPU_BACKEND STREQUAL "Metal")
