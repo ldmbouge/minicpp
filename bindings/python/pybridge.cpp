@@ -20,6 +20,7 @@
 #include <pybind11/functional.h>
 #include <pybind11/stl.h>
 #include <pybind11/stl_bind.h>
+#include <pybind11/native_enum.h>
 
 #include <sstream>
 #include "core/store.hpp"
@@ -34,6 +35,7 @@
 #include "constraints/lex.hpp"
 #include "constraints/regular.hpp"
 #include "constraints/cdisj.hpp"
+#include "scheduling/scheduling.hpp"
 
 namespace py = pybind11;
 
@@ -690,6 +692,68 @@ https://doi.org/10.1287/opre.5.2.266)doc");
                    },py::arg("matrix"),py::arg("x"),py::arg("y"),
          "A fresh variable equal to matrix[x][y], matrix a list of equal-length rows of ints; posted at once."
          "\n\nGlobal Constraint Catalog: https://sofdem.github.io/gccat/gccat/Celement_matrix.html");
+   // Scheduling. CDevice is registered before the functions that take it (pybind11
+   // computes their signatures at .def time).
+   py::native_enum<Factory::CDevice>(m,"CDevice","enum.IntEnum",R"doc(Where a cumulative constraint propagates.
+
+CPU runs on the processor. GPU runs on the GPU backend of the build: Metal on macOS,
+CUDA elsewhere (when built with ENABLE_GPU). GPU2 is the single-kernel CUDA version;
+with Metal it is the same as GPU. Without a GPU backend, GPU and GPU2 fall back on
+the CPU with a warning.)doc")
+      .value("CPU",Factory::CPU,"On the processor.")
+      .value("GPU",Factory::GPU,"On the GPU backend of the build (Metal or CUDA).")
+      .value("GPU2",Factory::GPU2,"The single-kernel CUDA version (the same as GPU with Metal).")
+      .finalize();
+   // The factories take a VecIntVar; a Python list of variables is copied into one.
+   auto asVeci = [](const std::vector<var<int>::Ptr>& xs) {
+      if (xs.empty())
+         throw std::invalid_argument("the list of start variables must not be empty");
+      auto v = Factory::intVarArray(xs.front()->getSolver(),(int)xs.size());
+      for(auto i = 0u;i < xs.size();i++)
+         v[i] = xs[i];
+      return v;
+   };
+   auto checkTasks = [](size_t n,const std::vector<int>& p,const std::vector<int>& h) {
+      if (p.size() != n || h.size() != n)
+         throw std::invalid_argument("s, p and h must have one entry per task");
+   };
+   const char* erDoc = R"doc(A cumulative resource, filtered by energetic reasoning (not posted).
+
+Task i starts at s[i], lasts p[i] and uses h[i] units of a resource of capacity c:
+at any time, the tasks in progress use at most c. device chooses where the
+propagation runs (CDevice.CPU, GPU or GPU2); the pruning is the same. Post it with
+cp.post(...). Raises ValueError if s, p and h differ in size.
+
+Global Constraint Catalog: https://sofdem.github.io/gccat/gccat/Ccumulative.html
+Reference: A. Tesch, A New Characterization of Relevant Intervals for Energetic Reasoning, CP 2014.
+https://doi.org/10.1007/978-3-319-10428-7_22)doc";
+   m.def("cumulativeER",[checkTasks](Factory::Veci& s,const std::vector<int>& p,const std::vector<int>& h,int c,Factory::CDevice device) {
+      checkTasks(s.size(),p,h);
+      return Factory::cumulativeER(s,p,h,c,device);
+   },py::arg("s"),py::arg("p"),py::arg("h"),py::arg("c"),py::arg_v("device",Factory::CPU,"CDevice.CPU"),erDoc);
+   m.def("cumulativeER",[asVeci,checkTasks](const std::vector<var<int>::Ptr>& s,const std::vector<int>& p,const std::vector<int>& h,int c,Factory::CDevice device) {
+      checkTasks(s.size(),p,h);
+      auto v = asVeci(s);
+      return Factory::cumulativeER(v,p,h,c,device);
+   },py::arg("s"),py::arg("p"),py::arg("h"),py::arg("c"),py::arg_v("device",Factory::CPU,"CDevice.CPU"),erDoc);
+   const char* ttDoc = R"doc(A cumulative resource, filtered by time-tabling (not posted).
+
+Task i starts at s[i], lasts p[i] and uses h[i] units of a resource of capacity c:
+at any time, the tasks in progress use at most c. Time-tabling always runs on the
+CPU: device is accepted for symmetry with cumulativeER. Post it with cp.post(...).
+Raises ValueError if s, p and h differ in size.
+
+Global Constraint Catalog: https://sofdem.github.io/gccat/gccat/Ccumulative.html)doc";
+   m.def("cumulativeTT",[checkTasks](Factory::Veci& s,const std::vector<int>& p,const std::vector<int>& h,int c,Factory::CDevice device) {
+      checkTasks(s.size(),p,h);
+      return Factory::cumulativeTT(s,p,h,c,device);
+   },py::arg("s"),py::arg("p"),py::arg("h"),py::arg("c"),py::arg_v("device",Factory::CPU,"CDevice.CPU"),ttDoc);
+   m.def("cumulativeTT",[asVeci,checkTasks](const std::vector<var<int>::Ptr>& s,const std::vector<int>& p,const std::vector<int>& h,int c,Factory::CDevice device) {
+      checkTasks(s.size(),p,h);
+      auto v = asVeci(s);
+      return Factory::cumulativeTT(v,p,h,c,device);
+   },py::arg("s"),py::arg("p"),py::arg("h"),py::arg("c"),py::arg_v("device",Factory::CPU,"CDevice.CPU"),ttDoc);
+
    m.def("minimize",&Factory::minimize,py::arg("x"),"The objective: minimize x (for DFSearch.optimize).");
    m.def("maximize",&Factory::maximize,py::arg("x"),"The objective: maximize x (for DFSearch.optimize).");
 
@@ -699,6 +763,11 @@ https://doi.org/10.1287/opre.5.2.266)doc");
    m.def("firstFail",&firstFail<Factory::Veci>,py::arg("cp"),py::arg("xs"),firstFailDoc);
    m.def("firstFail",&firstFail<std::vector<var<int>::Ptr>>,py::arg("cp"),py::arg("xs"),firstFailDoc);
    m.def("firstFail",&firstFail<std::vector<var<bool>::Ptr>>,py::arg("cp"),py::arg("xs"),firstFailDoc);
+   const char* smallestDoc =
+      "Smallest-start branching: the unbound variable x of xs with the smallest minimum (first on ties), "
+      "then x == x.min, else x != x.min. The usual heuristic for start times in scheduling.";
+   m.def("smallest",&smallest<Factory::Veci>,py::arg("cp"),py::arg("xs"),smallestDoc);
+   m.def("smallest",&smallest<std::vector<var<int>::Ptr>>,py::arg("cp"),py::arg("xs"),smallestDoc);
    const char* inc = "Static-order branching: the first unbound variable x of xs, then x == x.min, else x != x.min.";
    const char* dec = "Static-order branching: the first unbound variable x of xs, then x == x.max, else x != x.max.";
    m.def("inputOrderIncreasing",&inputOrderIncreasing<Factory::Veci>,py::arg("cp"),py::arg("xs"),inc);

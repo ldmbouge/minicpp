@@ -70,6 +70,7 @@ if(GPU_BACKEND STREQUAL "CUDA")
             constraints/binpacking_gpu.cu
             constraints/cumulative_gpu.cu
             constraints/cumulative_gpu2.cu
+            scheduling/scheduling_gpu.cu
     )
     target_compile_definitions(copl PUBLIC ENABLE_GPU=1)
     target_link_libraries(copl PUBLIC CUDA::cudart)

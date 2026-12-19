@@ -12,10 +12,7 @@
 #include "constraints/cumulative.hpp"
 #include "constraints/disjunctive.hpp"
 #include "constraints/tasksequence.hpp"
-#if __CUDACC__
-#include "constraints/cumulative_gpu.cuh"
-#include "constraints/cumulative_gpu2.cuh"
-#elif ENABLE_METAL
+#if ENABLE_METAL
 #include "constraints/cumulative_metal.hpp"
 #endif
 
@@ -24,6 +21,16 @@ namespace Factory {
    // both select it on macOS.
    enum CDevice { CPU, GPU, GPU2 };
 
+#if ENABLE_GPU
+   // The CUDA propagators, built in scheduling_gpu.cu: only nvcc can compile their
+   // headers, so code compiled by the host compiler (.cpp files, the Python module)
+   // reaches them through this function.
+   Constraint::Ptr cumulativeERCuda(Factory::Veci &s,
+                                    std::vector<int> const &p,
+                                    std::vector<int> const &h, int c,
+                                    bool singleKernel);
+#endif
+
    inline Constraint::Ptr cumulativeER(Factory::Veci &s,
                                        std::vector<int> const &p,
                                        std::vector<int> const &h, int c,
@@ -31,13 +38,13 @@ namespace Factory {
       switch (dev) {
         case CPU:
            return new Cumulative(s,p,h,c);
-#ifdef __CUDACC__
+#if ENABLE_GPU
         case GPU2:
-           return new CumulativeGPU2(s,p,h,c);
+           return cumulativeERCuda(s,p,h,c,true);
 #endif
-      case GPU:default:         
-#ifdef __CUDACC__
-          return new CumulativeGPU(s,p,h,c);
+      case GPU:default:
+#if ENABLE_GPU
+          return cumulativeERCuda(s,p,h,c,false);
 #elif ENABLE_METAL
           if (CumulativeMetal::available())
              return new CumulativeMetal(s,p,h,c);
