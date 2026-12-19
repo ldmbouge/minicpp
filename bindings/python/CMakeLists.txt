@@ -1,6 +1,11 @@
 # Python bindings (experimental)
 pybind11_add_module(minicpp pybridge.cpp)
 target_link_libraries(minicpp PRIVATE copl)
+# copl already resolves its CUDA device code (src/CMakeLists.txt). A second device
+# link here, built with pybind11's -flto, leaves fatbinData undefined with gcc.
+if(GPU_BACKEND STREQUAL "CUDA")
+    set_target_properties(minicpp PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+endif()
 
 # Type stubs (minicpp.pyi), next to the module, from its signatures and docstrings:
 # editors and type checkers find them there.
