@@ -487,7 +487,7 @@ int main(int argc,char* argv[])
       std::cout << in << std::endl;
       CPSolver::Ptr cp  = Factory::makeSolver();
       buildModel(cp,in,timelimit);
-   } catch (std::exception e) {
+   } catch (std::exception& e) {
       std::cerr << "Unable to find the file" << std::endl;
    }
 

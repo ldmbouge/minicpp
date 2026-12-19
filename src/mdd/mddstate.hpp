@@ -1093,7 +1093,7 @@ template <typename Prop> class MDDPropValue {};
 
 template <> class MDDPropValue<MDDPBitSequence> {
    MDDBSValue         _lhs;
-   MDDPropValue<MDDPBitSequence>(MDDPBitSequence::Ptr p,char* mem) : _lhs(p->getBS(mem)) {}
+   MDDPropValue(MDDPBitSequence::Ptr p,char* mem) : _lhs(p->getBS(mem)) {}
 public:
    MDDPropValue<MDDPBitSequence>& operator=(const MDDPropValue<MDDPBitSequence>& v) noexcept {
       _lhs = v._lhs; // this invokes the assignment operator on MDDBSValue that copies the bits to the destination
@@ -1147,7 +1147,7 @@ public:
 template <> class MDDPropValue<MDDPInt> {
    MDDPInt::Ptr  _p;
    char*       _mem;
-   MDDPropValue<MDDPInt>(MDDPInt::Ptr p,char* mem): _p(p),_mem(mem) {}
+   MDDPropValue(MDDPInt::Ptr p,char* mem): _p(p),_mem(mem) {}
 public:
    /**
     * @brief Assignment operator to write the value held in another property into this location.
@@ -1176,7 +1176,7 @@ public:
 template <> class MDDPropValue<MDDPByte> {
    MDDPByte::Ptr  _p;
    char*        _mem;
-   MDDPropValue<MDDPByte>(MDDPByte::Ptr p,char* mem): _p(p),_mem(mem) {}
+   MDDPropValue(MDDPByte::Ptr p,char* mem): _p(p),_mem(mem) {}
 public:
    MDDPropValue<MDDPByte>& operator=(const MDDPropValue<MDDPByte>& v) noexcept { _p->setInt(_mem,v);return *this;}
    MDDPropValue<MDDPByte>& operator=(const char v) noexcept { _p->setByte(_mem,v);return *this;}
@@ -1189,7 +1189,7 @@ public:
 
 template <> class MDDPropValue<MDDPSWindow<short>> {
    MDDSWin<short>         _lhs;
-   MDDPropValue<MDDPSWindow<short>>(MDDPSWindow<short>::Ptr p,char* mem)
+   MDDPropValue(MDDPSWindow<short>::Ptr p,char* mem)
       : _lhs(p->getSW<short>(mem)) {}
 public:
    MDDPropValue<MDDPSWindow<short>>& operator=(const MDDPropValue<MDDPSWindow<short>>& v) noexcept {
