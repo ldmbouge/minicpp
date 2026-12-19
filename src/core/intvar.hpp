@@ -58,7 +58,16 @@ public:
    bool containsBase(int v) const override { return _dom->memberBase(v);}
    bool changed() const noexcept override  { return _dom->changed();}
 
+// var<bool>::assign(bool) hides this on purpose. gcc reports the hiding here, at
+// the hidden function, so it is silenced here (clang: in var<bool> below).
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverloaded-virtual"
+#endif
    void assign(int v) override;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
    void remove(int v) override;
    void removeBelow(int newMin) override;
    void removeAbove(int newMax) override;
@@ -244,7 +253,7 @@ public:
     * Constructor.
     * It only takes the owning solver and creates a Boolean domain.
     */
-   var<bool>(CPSolver::Ptr& cps) : IntVarImpl(cps,0,1) {}
+   var(CPSolver::Ptr& cps) : IntVarImpl(cps,0,1) {}
    /**
     * Query the domain.
     * @return true if and only if the Boolean variable is bound to 1

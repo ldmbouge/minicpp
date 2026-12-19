@@ -132,7 +132,8 @@ void Knapsack::propagate()
          shiftDown(B,T,_w[i],nb);
          keep1[i] = intersects(Fi,T,nb);
       } else {
-         std::fill(T,T + nb,0);
+         for (int k = 0;k < nb;k++)   // not std::fill: gcc 14 cannot tell nb > 0 and warns of a huge memset
+            T[k] = 0;
          keep1[i] = false;
       }
       for (int k = 0;k < nb;k++)
